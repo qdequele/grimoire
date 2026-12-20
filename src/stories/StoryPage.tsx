@@ -13,6 +13,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useStartGame } from '@/games/api'
+import { LinkButton } from '@/landing/parts'
 import { useCopyStory, useDeleteStory, useStory } from './api'
 import { downloadPack } from './packStorage'
 import { useT } from '@/i18n/t'
@@ -127,6 +128,11 @@ export function StoryPage() {
       </div>
 
       <aside className="flex flex-col gap-4">
+        {acts[0]?.scenes[0]?.id && (
+          <LinkButton variant="outline" to={`/first-game?story=${story.id}`}>
+            {t('Préparer cette histoire')}
+          </LinkButton>
+        )}
         <Card>
           <CardHeader>
             <CardTitle>{t('Lancer une partie')}</CardTitle>
@@ -185,7 +191,7 @@ export function StoryPage() {
             <Separator />
             {confirmDelete ? (
               <div className="flex flex-col gap-2">
-                <p className="text-sm">{t('Supprimer définitivement cette histoire ? Les parties liées seront supprimées.')}</p>
+                <p className="text-sm">{t('Supprimer définitivement cette histoire, ses parties et ses préparations privées ?')}</p>
                 <div className="flex gap-2">
                   <Button variant="destructive" onClick={remove} disabled={deleteStory.isPending}>{t('Supprimer')}</Button>
                   <Button variant="ghost" onClick={() => setConfirmDelete(false)}>{t('Annuler')}</Button>

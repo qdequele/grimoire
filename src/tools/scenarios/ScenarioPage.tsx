@@ -1,5 +1,5 @@
 import { Play, Printer } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { netLabel } from '@/companion/rolls'
@@ -98,12 +98,12 @@ function Outcome({ label, text, tone }: { label: string; text?: string; tone?: '
   )
 }
 
-function Step({ step, n, npcName }: { step: FlowStep; n: string; npcName: (id: string) => string }) {
+export function SceneStep({ step, n, npcName }: { step: FlowStep; n?: string; npcName: (id: string) => string }) {
   const t = useT()
   const roll = step.roll ? rollText(t, step.roll, npcName) : step.test
   return (
     <li className={cn('flex gap-3 break-inside-avoid', step.branch && 'pl-6')}>
-      <span className="w-6 shrink-0 font-heading text-lg text-gold">{n}</span>
+      {n && <span className="w-6 shrink-0 font-heading text-lg text-gold">{n}</span>}
       <div className="flex min-w-0 flex-col gap-1.5">
         <h4 className="font-heading text-xl leading-snug">
           {step.branch && <span className="text-muted-foreground">{step.branch} · </span>}
@@ -140,7 +140,7 @@ function stepLabels(flow: FlowStep[]): string[] {
   return out
 }
 
-function SceneBlock({ scene, number, story }: { scene: Scene; number: string; story: PublicStory }) {
+export function SceneBlock({ scene, number, story }: { scene: Scene; number: string; story: PublicStory }) {
   const t = useT()
   const npcName = (id: string) => story.npcs?.find((n) => n.id === id)?.name ?? id
   const labels = stepLabels(scene.flow ?? [])
@@ -164,7 +164,7 @@ function SceneBlock({ scene, number, story }: { scene: Scene; number: string; st
         <div className="flex flex-col gap-3">
           <h4 className="eyebrow">{t('Fil de la scène')}</h4>
           <ol className="flex flex-col gap-4">
-            {scene.flow.map((s, i) => <Step key={i} step={s} n={labels[i]} npcName={npcName} />)}
+            {scene.flow.map((s, i) => <SceneStep key={i} step={s} n={labels[i]} npcName={npcName} />)}
           </ol>
         </div>
       ) : null}
@@ -183,7 +183,7 @@ function SceneBlock({ scene, number, story }: { scene: Scene; number: string; st
   )
 }
 
-function NpcBlock({ npc }: { npc: Npc }) {
+export function NpcBlock({ npc }: { npc: Npc }) {
   const t = useT()
   const stats = [
     ...Object.entries(npc.characteristics ?? {}).map(([k, v]) => `${characteristicName(t, k)} ${v}`),
@@ -249,21 +249,10 @@ function Story({ story }: { story: PublicStory }) {
   const t = useT()
   const lang = langOf(story)
   const m = story.meta
-  const o = story.overview ?? {}
   const players = m.players?.min && m.players?.max
     ? m.players.min === m.players.max ? t.n(m.players.min, '{n} joueur', '{n} joueurs') : t('{min} à {max} joueurs', { min: m.players.min, max: m.players.max })
     : undefined
-  const overview: [string, string[] | undefined][] = [
-    [t('Les grandes étapes'), o.steps],
-    [t('À ne pas manquer'), o.mustNotMiss],
-    [t('Les embranchements'), o.branches],
-    [t('Si les joueurs bloquent'), o.ifStuck],
-    [t('Conseils au gardien'), o.keeperTips],
-  ]
   const playHref = `/login?next=${encodeURIComponent(`/stories?lang=${lang}`)}`
-  // Scenes are numbered across acts.
-  const firstNo = story.acts.map((_, i) => story.acts.slice(0, i).reduce((n, a) => n + a.scenes.length, 0))
-
   return (
     <StoryNames value={namesOf(story)}>
       <article className="flex flex-col gap-14">
@@ -304,6 +293,32 @@ function Story({ story }: { story: PublicStory }) {
           <b>{t('Joueurs, arrêtez-vous ici.')}</b> {t('La suite est réservée au gardien : elle dévoile le secret de l’histoire.')}
         </div>
 
+        <KeeperReader story={story} />
+      </article>
+    </StoryNames>
+  )
+}
+
+/** The shared reader has no public navigation or publishing assumptions. */
+export function KeeperReader({ story, annotation }: {
+  story: PublicStory
+  annotation?: (scene: Scene) => ReactNode
+}) {
+  const t = useT()
+  const m = story.meta
+  const o = story.overview ?? {}
+  const overview: [string, string[] | undefined][] = [
+    [t('Les grandes étapes'), o.steps],
+    [t('À ne pas manquer'), o.mustNotMiss],
+    [t('Les embranchements'), o.branches],
+    [t('Si les joueurs bloquent'), o.ifStuck],
+    [t('Conseils au gardien'), o.keeperTips],
+  ]
+  // Scenes are numbered across acts.
+  const firstNo = story.acts.map((_, i) => story.acts.slice(0, i).reduce((n, a) => n + a.scenes.length, 0))
+
+  return (
+    <StoryNames value={namesOf(story)}>
         <nav aria-label={t('Sommaire')} className="flex max-w-3xl flex-col gap-2 print:hidden">
           <h2 className="eyebrow">{t('Sommaire')}</h2>
           <ol className="flex flex-col gap-1 text-sm">
@@ -334,7 +349,12 @@ function Story({ story }: { story: PublicStory }) {
 
           {story.acts.map((act, ai) => (
             <KeeperSection key={act.id} title={story.acts.length > 1 ? t('Acte {n} · {title}', { n: ai + 1, title: act.title }) : act.title}>
-              {act.scenes.map((s, si) => <SceneBlock key={s.id} scene={s} number={String(firstNo[ai] + si + 1)} story={story} />)}
+              {act.scenes.map((s, si) => (
+                <Fragment key={s.id}>
+                  <SceneBlock scene={s} number={String(firstNo[ai] + si + 1)} story={story} />
+                  {annotation?.(s)}
+                </Fragment>
+              ))}
             </KeeperSection>
           ))}
 
@@ -399,7 +419,6 @@ function Story({ story }: { story: PublicStory }) {
               : m.license && t('Licence : {license}', { license: m.license })}
           </p>
         </div>
-      </article>
     </StoryNames>
   )
 }

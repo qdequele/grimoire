@@ -15,10 +15,9 @@ A keeper's companion for d100 investigation and horror tabletop games: the story
 
 ## Roadmap
 
-1. **Story format** ← you are here
-2. Engine: the current single-page app, refactored to read story packs (web + PWA)
-3. Story editor and AI-assisted import (screenshots, PDF pages, text)
-4. macOS app with Tauri (local story folders, offline, API key in Keychain)
+The [five-release implementation plan](docs/roadmap/README.md) starts with
+[preparing and running a first game](docs/roadmap/01-my-first-game.md), then
+covers table play, writing investigations, remote play and campaign continuity.
 
 ## Validate a story
 

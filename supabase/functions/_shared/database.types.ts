@@ -514,6 +514,58 @@ export type Database = {
           },
         ]
       }
+      keeper_preparations: {
+        Row: {
+          draft: Json
+          game_id: string | null
+          id: string
+          owner_id: string
+          revision: number
+          story_id: string
+          updated_at: string
+        }
+        Insert: {
+          draft: Json
+          game_id?: string | null
+          id?: string
+          owner_id?: string
+          revision?: number
+          story_id: string
+          updated_at?: string
+        }
+        Update: {
+          draft?: Json
+          game_id?: string | null
+          id?: string
+          owner_id?: string
+          revision?: number
+          story_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "keeper_preparations_game_id_owner_id_fkey"
+            columns: ["game_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id", "owner_id"]
+          },
+          {
+            foreignKeyName: "keeper_preparations_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "keeper_preparations_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       players: {
         Row: {
           created_at: string
@@ -1130,6 +1182,15 @@ export type Database = {
         Returns: undefined
       }
       screen_open: { Args: { p_token: string }; Returns: Json }
+      start_prepared_game: {
+        Args: {
+          p_id: string
+          p_pregens: Json
+          p_revision: number
+          p_story_updated_at: string
+        }
+        Returns: string
+      }
       use_item: { Args: { p_delta: number; p_item: string }; Returns: number }
     }
     Enums: {

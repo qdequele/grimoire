@@ -8,6 +8,7 @@ interface Names {
   scene: Map<string, string>
   npc: Map<string, string>
   handout: Map<string, string>
+  follow?: (anchor: string) => void
 }
 
 const NamesContext = createContext<Names>({ scene: new Map(), npc: new Map(), handout: new Map() })
@@ -31,6 +32,10 @@ function Ref({ kind, id, label }: { kind: 'scene' | 'npc' | 'handout'; id: strin
   const names = useContext(NamesContext)
   const name = label ?? names[kind].get(id) ?? id
   if (!names[kind].has(id)) return <>{name}</>
+  if (names.follow) {
+    return <button type="button" className="text-left text-gold underline underline-offset-2"
+      onClick={() => names.follow?.(anchor(kind, id))}>{name}</button>
+  }
   return <a href={`#${anchor(kind, id)}`} className="text-gold underline decoration-gold/40 underline-offset-2 hover:decoration-gold">{name}</a>
 }
 

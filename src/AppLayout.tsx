@@ -128,16 +128,16 @@ export function AppLayout() {
         </div>
       ) : (
         <header className="app-header">
-          <div className="mx-auto flex w-full max-w-6xl items-center gap-4 px-4 py-3 sm:px-10">
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-10">
             <Link to="/" className="font-heading text-2xl text-gold">Grimoire</Link>
-            <nav className="flex flex-1 gap-1 overflow-x-auto">
+            <nav className="order-last flex w-full justify-between gap-1 overflow-x-auto sm:order-none sm:w-auto sm:flex-1 sm:justify-start">
               {NAV.map((n) => (
                 <NavLink
                   key={n.to}
                   to={n.to}
                   className={({ isActive }) =>
                     cn(
-                      'px-3 py-1.5 text-xs font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase hover:text-gold',
+                      'px-0.5 py-1.5 text-[0.625rem] font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase hover:text-gold sm:px-3 sm:text-xs sm:tracking-[0.14em]',
                       isActive && 'text-gold',
                     )
                   }
