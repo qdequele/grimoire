@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams } from 'react-router'
 import { AppLayout, RequireAuth } from '@/AppLayout'
 import { AuthProvider } from '@/auth/auth'
@@ -11,6 +12,7 @@ import { PregensPage } from '@/characters/pregens/PregensPage'
 import { ItemsPage } from '@/items/ItemsPage'
 import { CharacterWizardPage } from '@/characters/wizard/CharacterWizardPage'
 import { Toaster } from '@/components/ui/sonner'
+import { Spinner } from '@/components/ui/spinner'
 import { CompanionLayout } from '@/companion/CompanionLayout'
 import { NewInvestigatorPage } from '@/companion/NewInvestigatorPage'
 import { Notebook } from '@/companion/Notebook'
@@ -19,7 +21,6 @@ import { DiceTab } from '@/companion/Dice'
 import { ItemsTab } from '@/companion/ItemsTab'
 import { ProfileTab, SheetPage, SheetTab } from '@/companion/SheetPage'
 import { FeedbackInboxPage } from '@/feedback/FeedbackInboxPage'
-import { GamePage } from '@/games/GamePage'
 import { ScreenPage } from '@/screen/ScreenPage'
 import { HomePage } from '@/home/HomePage'
 import { ImportPage } from '@/import/ImportPage'
@@ -38,10 +39,18 @@ function Moved({ to }: { to: string }) {
   return <Navigate to={{ pathname: to, search: useLocation().search }} replace />
 }
 
+// Load the game and its private guide together on entry. Once a game is
+// open, looking up a clue never needs another application chunk.
+const GamePage = lazy(() => import('@/games/GamePage').then((m) => ({ default: m.GamePage })))
+
+function PageLoading() {
+  return <div className="flex min-h-svh items-center justify-center"><Spinner /></div>
+}
+
 /** One GamePage per game: going from /games/a to /games/b starts the new game from scratch. */
 function GameRoute() {
   const { id } = useParams()
-  return <GamePage key={id} />
+  return <Suspense fallback={<PageLoading />}><GamePage key={id} /></Suspense>
 }
 
 const STORY_TABS = [
@@ -77,7 +86,7 @@ const router = createBrowserRouter([
   // Ambiance screen: a TV or tablet in the middle of the table, opened from the keeper's link (no account).
   { path: '/screen/:token', element: <ScreenPage /> },
   // What the ambiance screen draws for a scene, small in the game screen (no account, query params only).
-  { path: '/screen-preview', lazy: () => import('@/screen/ScreenPreview').then((m) => ({ Component: m.ScreenPreview })) },
+  { path: '/screen-preview', HydrateFallback: PageLoading, lazy: () => import('@/screen/ScreenPreview').then((m) => ({ Component: m.ScreenPreview })) },
   // Dev only (never in a production build): the drawn décors, from query params.
   ...(import.meta.env.DEV
     ? [
@@ -108,8 +117,11 @@ const router = createBrowserRouter([
   },
   {
     element: <AppLayout />,
+    HydrateFallback: PageLoading,
     children: [
       { index: true, element: <HomePage /> },
+      { path: 'first-game', lazy: () => import('@/preparation/FirstGamePage').then((m) => ({ Component: m.FirstGamePage })) },
+      { path: 'prepare/:id', lazy: () => import('@/preparation/PreparationPage').then((m) => ({ Component: m.PreparationPage })) },
       {
         path: 'stories',
         element: <Section title="Histoires" tabs={STORY_TABS} />,

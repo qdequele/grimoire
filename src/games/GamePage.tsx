@@ -14,6 +14,7 @@ import { engineGlobals, freshState, toLegacyCharacter, withAccountProgress } fro
 import type { EngineApi, LegacyState, NotebookEntry } from '@/play/host'
 import { sample } from '@/play/narrator'
 import { gameKeys, useGame, type GameRow, type GameState } from './api'
+import { GameGuide } from './GameGuide'
 import { TableLinksDialog, type TableMember } from './TableLinksDialog'
 import { ScreenControl, screenStory } from './screen'
 import { ScreenDialog } from './ScreenDialog'
@@ -124,6 +125,7 @@ export function GamePage() {
     tRef.current = t
   }, [t])
   const iframe = useRef<HTMLIFrameElement>(null)
+  const [gameDocument, setGameDocument] = useState<Document | null>(null)
   const live = useRef<Live | null>(null)
   // Investigators' names for the roll toasts (phones can add investigators during the game).
   const names = useRef(new Map<string, { name: string; photo: string | null }>())
@@ -648,7 +650,12 @@ export function GamePage() {
   }
   return (
     <>
-      <iframe ref={iframe} src="/play.html" title={t('Partie')} className="fixed inset-0 h-svh w-full border-0" />
+      <iframe ref={iframe} src="/play.html" title={t('Partie')} className="fixed inset-0 h-svh w-full border-0"
+        onLoad={(event) => setGameDocument(event.currentTarget.contentDocument)} />
+      {gameDocument && screen && start?.game.story && (
+        <GameGuide frame={gameDocument} control={screen} gameId={id} content={start.game.story.content}
+          party={members} items={storyItems} showSheet={setSheetOf} />
+      )}
       <TableLinksDialog gameId={id} party={members} open={tableOpen} onOpenChange={setTableOpen} />
       <CharacterSheetDialog characterId={sheetOf} storyItems={storyItems} onOpenChange={(open) => !open && setSheetOf(null)} />
       <CharacterItemsDialog member={members.find((m) => m.id === itemsOf) ?? null} storyItems={storyItems} onOpenChange={(open) => !open && setItemsOf(null)} />

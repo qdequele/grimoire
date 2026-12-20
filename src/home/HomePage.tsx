@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { useMyGames } from '@/games/api'
 import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
+import { HomePreparation } from '@/preparation/HomePreparation'
 import { useMyStories } from '@/stories/api'
 import { Epigraph, Masthead } from '@/theme/Masthead'
 
@@ -35,34 +36,32 @@ export function HomePage() {
   const name = profile.data?.display_name
 
   return (
-    <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
-      <div className="flex flex-col gap-10">
-        <Masthead eyebrow={t('Écran du gardien')} title="Grimoire" subtitle={name ? t('Bonsoir, {name}', { name }) : t('Bonsoir')} />
-        <ul className="flex flex-col gap-6">
-          {last && (
-            <MenuItem
-              to={`/games/${last.id}`}
-              label={t('Reprendre la partie')}
-              meta={`${last.story?.content.meta.title ?? t('Histoire supprimée')} · ${t.date(last.updated_at)}`}
-              primary
-            />
-          )}
-          <MenuItem to="/stories" label={t('Nouvelle partie')} meta={t("choisir l'histoire puis les investigateurs")} primary={!last} />
+    <div className="grid gap-8 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-x-16 lg:gap-y-10">
+      <Masthead eyebrow={t('Écran du gardien')} title="Grimoire" subtitle={name ? t('Bonsoir, {name}', { name }) : t('Bonsoir')} />
+      <ul className="flex flex-col gap-6 lg:col-start-1 lg:row-start-2">
+        {last && (
           <MenuItem
-            to="/stories/mine"
-            label={t('Histoires')}
-            meta={[t('bibliothèque'), stories.data && t.n(stories.data.length, '{n} histoire personnelle', '{n} histoires personnelles'), t('import')].filter(Boolean).join(' · ')}
+            to={`/games/${last.id}`}
+            label={t('Reprendre la partie')}
+            meta={`${last.story?.content.meta.title ?? t('Histoire supprimée')} · ${t.date(last.updated_at)}`}
+            primary
           />
-          <MenuItem
-            to="/characters/mine"
-            label={t('Investigateurs')}
-            meta={characters.data && players.data ? `${t.n(characters.data.length, '{n} investigateur', '{n} investigateurs')} · ${t.n(players.data.length, '{n} joueur', '{n} joueurs')}` : undefined}
-          />
-          <MenuItem to="/settings" label={t('Réglages')} meta={t('thème, langue')} />
-        </ul>
-      </div>
-
-      <div className="flex flex-col gap-4 lg:pt-2">
+        )}
+        <MenuItem to="/stories" label={t('Nouvelle partie')} meta={t("choisir l'histoire puis les investigateurs")} primary={!last} />
+        <MenuItem
+          to="/stories/mine"
+          label={t('Histoires')}
+          meta={[t('bibliothèque'), stories.data && t.n(stories.data.length, '{n} histoire personnelle', '{n} histoires personnelles'), t('import')].filter(Boolean).join(' · ')}
+        />
+        <MenuItem
+          to="/characters/mine"
+          label={t('Investigateurs')}
+          meta={characters.data && players.data ? `${t.n(characters.data.length, '{n} investigateur', '{n} investigateurs')} · ${t.n(players.data.length, '{n} joueur', '{n} joueurs')}` : undefined}
+        />
+        <MenuItem to="/settings" label={t('Réglages')} meta={t('thème, langue')} />
+      </ul>
+      <div className={cn('flex flex-col gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-2', !last && 'row-start-2')}>
+        <HomePreparation returning={!!last} />
         {games.data?.length ? (
           <>
             <p className="eyebrow">{t('Parties en cours')}</p>
@@ -81,7 +80,6 @@ export function HomePage() {
         ) : (
           <Epigraph
             quote={t("La lampe du phare s'est éteinte il y a trois nuits. Quelqu'un doit aller voir.")}
-            note={t('Aucune partie en cours. Crée tes investigateurs, puis lance une nouvelle partie.')}
           />
         )}
       </div>

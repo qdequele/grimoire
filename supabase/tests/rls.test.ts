@@ -340,3 +340,85 @@ describe('durable scan checkpoints', () => {
     expect((await service.from('story_imports').select('page_count').eq('id', row!.id).single()).data?.page_count).toBe(2)
   })
 })
+
+describe('private preparation and atomic launch', () => {
+  const anon = createClient<Database>(url, anonKey, { auth: { persistSession: false } })
+  const draft = (party: string[]) => ({
+    settings: { players: party.length, hours: 2, venue: 'table', experience: 'first', tone: 'mystery' },
+    party, notes: { start: 'Keeper eyes only' }, checked: [], mode: 'guided',
+  })
+
+  async function prepare(party: string[], empty = false) {
+    const content = story('Case ' + crypto.randomUUID()) as Record<string, Json>
+    if (empty) content.acts = []
+    const { data: s } = await alice.client.from('stories').insert({ owner_id: alice.id, content })
+      .select('id, updated_at').single().throwOnError()
+    const { data } = await alice.client.from('keeper_preparations').insert({ story_id: s.id, draft: draft(party) })
+      .select().single().throwOnError()
+    const args = {
+      p_id: data.id, p_revision: data.revision, p_story_updated_at: s.updated_at,
+      p_pregens: { 'p:test': { data: { name: s.id } } },
+    }
+    return { data, args }
+  }
+
+  it('only lets the owner read, edit or discard their open draft and start their game', async () => {
+    const { data, args } = await prepare(['p:test'])
+    const table = 'keeper_preparations'
+    expect((await anon.from(table).select()).error).toBeTruthy()
+    expect((await anon.rpc('start_prepared_game', args)).error).toBeTruthy()
+    expect((await bob.client.rpc('start_prepared_game', args)).error?.message).toBe('preparation_missing')
+    expect((await bob.client.from(table).select().eq('id', data.id)).data).toEqual([])
+    expect((await bob.client.from(table).insert({ story_id: data.story_id, draft: data.draft })).error).toBeTruthy()
+    expect((await bob.client.from(table).update({ draft: draft(['p:other']) }).eq('id', data.id).select()).data).toEqual([])
+    expect((await bob.client.from(table).delete().eq('id', data.id).select()).data).toEqual([])
+    expect((await alice.client.from(table).update({ revision: 99 }).eq('id', data.id)).error).toBeTruthy()
+    expect((await alice.client.from(table).insert({ story_id: data.story_id, draft: data.draft })).error?.code).toBe('23505')
+    const result = await alice.client.from(table).delete().eq('id', data.id).select('id')
+    expect(result.data).toEqual([{ id: data.id }])
+    const shared = await alice.client.from(table).insert({ story_id: marketplaceId, draft: data.draft }).select('id').single()
+    expect(shared.error).toBeNull()
+  })
+
+  it('rejects stale changes and launches from a stale draft or an updated scenario', async () => {
+    const { data, args } = await prepare(['p:test'])
+    const update = () => alice.client.from('keeper_preparations').update({ draft: draft(['p:other']) })
+      .eq('id', data.id).eq('revision', data.revision).select('revision')
+    expect((await update()).data).toEqual([{ revision: 2 }])
+    expect((await update()).data).toEqual([])
+    expect((await alice.client.rpc('start_prepared_game', args)).error?.message).toBe('preparation_changed')
+    await alice.client.from('stories').update({ content: story('New case') }).eq('id', data.story_id).throwOnError()
+    expect((await alice.client.rpc('start_prepared_game', { ...args, p_revision: 2 })).error?.message).toBe('story_changed')
+  })
+
+  it('rolls back earlier character inserts on invalid, duplicated or foreign seats and missing scenes', async () => {
+    const { data: foreign } = await bob.client.from('characters').insert({ data: { name: 'Bea' } }).select('id').single().throwOnError()
+    for (const seat of ['p:unknown', 'p:test', foreign.id, crypto.randomUUID()]) {
+      const { data, args } = await prepare(['p:test', seat])
+      expect((await alice.client.rpc('start_prepared_game', args)).error?.message).toBe('invalid_party')
+      expect((await alice.client.from('games').select().eq('story_id', data.story_id)).data).toEqual([])
+      expect((await alice.client.from('characters').select().eq('name', data.story_id)).data).toEqual([])
+    }
+    const { args } = await prepare(['p:test'], true)
+    expect((await alice.client.rpc('start_prepared_game', args)).error?.message).toBe('no_opening_scene')
+  })
+
+  it('concurrent launches make one game with ordered seats and leave notes private to that game', async () => {
+    const { data: owned } = await alice.client.from('characters').insert({ data: { name: 'Ada' } }).select('id').single().throwOnError()
+    const { data, args } = await prepare([owned.id, 'p:test'])
+    const launch = () => alice.client.rpc('start_prepared_game', args).throwOnError()
+    const [a, b] = await Promise.all([launch(), launch()])
+    expect(a.data).toBeTruthy()
+    expect(a.data).toBe(b.data)
+    expect((await launch()).data).toBe(a.data)
+    const copies = await alice.client.from('characters').select('id').eq('name', data.story_id).single().throwOnError()
+    const games = await alice.client.from('games').select('id, state').eq('story_id', data.story_id)
+    expect(games.data).toEqual([{ id: a.data, state: {
+      scene: 'start', done: [], party: [{ characterId: owned.id }, { characterId: copies.data.id }],
+    } }])
+    const prep = await alice.client.from('keeper_preparations').select('draft').eq('game_id', a.data).single()
+    expect(prep.data?.draft).toEqual(data.draft)
+    expect((await alice.client.from('keeper_preparations').update({ draft: draft(['p:other']) }).eq('id', data.id).select()).data).toEqual([])
+    expect((await alice.client.from('keeper_preparations').insert({ story_id: data.story_id, draft: data.draft })).error).toBeNull()
+  })
+})
