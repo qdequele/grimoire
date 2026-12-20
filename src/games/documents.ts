@@ -49,6 +49,7 @@ async function signed(bucket: string, path: string): Promise<StoredImage | null>
 /** What the row holds for a handout, without its picture; null when it would have nothing to show. */
 export function documentRow(gameId: string, h: ScreenHandout, image: StoredImage | null) {
   const body = h.text?.slice(0, 20_000) || null
+  image ??= h.image ? { bucket: h.image.bucket, path: h.image.path } : null
   if (!body && !image) return null
   return { game_id: gameId, key: h.key.slice(0, 300), title: h.title.slice(0, 200), body, image: image as unknown as Json | null, updated_at: new Date().toISOString() }
 }
@@ -58,20 +59,29 @@ export async function keepDocument(gameId: string, h: ScreenHandout): Promise<vo
   const image = h.image ? await signed(h.image.bucket, h.image.path) : null
   const row = documentRow(gameId, h, image)
   if (!row) return
-  const { error } = await supabase.from('game_documents').upsert(row, { onConflict: 'game_id,key' })
-  if (error) console.error('Document not kept for the players', error)
+  // A transient signature failure must never replace a previously working URL.
+  const unsigned = !!h.image && !image
+  const { error } = await supabase.from('game_documents').upsert(row, {
+    onConflict: 'game_id,key', ignoreDuplicates: unsigned,
+  })
+  if (error) throw error
+  if (unsigned) throw new Error('signature_pending')
 }
 
 /** Signs again the kept pictures whose signature runs out soon. */
 export async function renewDocuments(gameId: string): Promise<void> {
   const { data, error } = await supabase.from('game_documents').select('id, image').eq('game_id', gameId).not('image', 'is', null)
-  if (error) return
+  if (error) throw error
   const now = Date.now()
   for (const row of data) {
     const image = asStored(row.image)
     if (!image || !needsSigning(image, now)) continue
     const fresh = await signed(image.bucket, image.path)
-    if (fresh) await supabase.from('game_documents').update({ image: fresh as unknown as Json }).eq('id', row.id)
+    if (fresh) {
+      const result = await supabase.from('game_documents').update({ image: fresh as unknown as Json })
+        .eq('id', row.id).eq('image->>path', image.path)
+      if (result.error) throw result.error
+    }
   }
 }
 

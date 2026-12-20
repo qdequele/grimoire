@@ -3,6 +3,9 @@
 
 export const EN: Record<string, string> = {
   // ---------------------------------------------------------------- shell, menu, home
+  'Impossible de conserver ce document pour les joueurs.': 'Could not save this document for the players.',
+  'Import introuvable.': 'Import not found.',
+  'Impossible de sauvegarder la progression.': 'Could not save investigator progress.',
   'Compte': 'Account',
   'Thème : {skin}': 'Theme: {skin}',
   '« {quote} »': '“{quote}”',

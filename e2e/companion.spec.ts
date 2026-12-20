@@ -431,6 +431,31 @@ test('broadcasts are hints: forged ones change nothing on the game screen, and p
   await expect(engineStat(game, 'Alpha', 'san')).toHaveText('59', LIVE)
 })
 
+test('a later keeper snapshot cannot undo a missed phone change on reopen', async ({ browser, baseURL }) => {
+  const { keeperContext, keeper, game, gameId, tableUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, tableUrl, 'Alpha')
+  await unfold(game, 'Alpha')
+  // Drop the keeper's reads of game_points until the game reopens.
+  await keeper.route('**/rest/v1/game_points**', (r) => r.request().method() === 'GET' ? r.abort() : r.continue())
+  await tap(phone, 'Retirer 1 PV')
+  await expect(engineStat(game, 'Alpha', 'pv')).toHaveText('13/13')
+  const saved = keeper.waitForResponse((r) => r.url().includes('/rest/v1/rpc/save_game_state') && r.ok())
+  await card(game, 'Alpha').locator('button[data-k="san"][data-d="-1"]').click()
+  await expect(phoneStat(phone, 'SAN')).toHaveText('59', LIVE)
+  await saved
+  await keeper.close()
+  const again = await keeperContext.newPage()
+  watch(again)
+  const reopened = await openGame(again, gameId)
+  await unfold(reopened, 'Alpha')
+  await expect(engineStat(reopened, 'Alpha', 'pv')).toHaveText('12/13')
+  const next = again.waitForResponse((r) => r.url().includes('/rest/v1/rpc/save_game_state') && r.ok())
+  await card(reopened, 'Alpha').locator('button[data-k="san"][data-d="-1"]').click()
+  await next
+  await expect(phoneStat(phone, 'SAN')).toHaveText('58', LIVE)
+  await expect(phoneStat(phone, 'PV')).toHaveText('12 / 13')
+})
+
 test("a keeper change that never reached the live points is written on the next save, and nothing is when they agree", async ({ browser, baseURL }) => {
   const { keeperContext, keeper, game, gameId, tableUrl, phone } = await setUpTable(browser, baseURL)
   const pointsWrite = (page: Page) =>

@@ -3,7 +3,7 @@ import { useAuth } from '@/auth/auth'
 import type { Json } from '@/lib/database.types'
 import { supabase, type Tables } from '@/lib/supabase'
 import type { PackFile } from './pack'
-import { copyPackFiles, deletePack, writePack, writeStoryJson } from './packStorage'
+import { type PackRow, copyPackFiles, deletePack, writePack, writeStoryJson } from './packStorage'
 
 /** The parts of story.json the UI reads directly. The full shape is spec/story.schema.json. */
 export interface StoryContent {
@@ -120,18 +120,12 @@ export function useCopyStory() {
         ...story.content,
         meta: { ...story.content.meta, id: copyMetaId(story.content.meta.id) },
       }
-      const { data, error } = await supabase
-        .from('stories')
-        .insert({ owner_id: session!.user.id, visibility: 'private', content: content as unknown as Json, copied_from: story.id })
-        .select('*')
-        .single()
-      if (error) throw error
-      // The copy gets its own pack: same files, its own story.json.
-      await writeStoryJson(data, content)
-      await copyPackFiles(story, data)
-      return asStory(data)
+      return publishPack(packStore, session!.user.id, content, null, story.pack_files, async (target) => {
+        await writeStoryJson(target, content)
+        await copyPackFiles(story, target)
+      }, story.id)
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: storyKeys.all }),
+    onSettled: () => qc.invalidateQueries({ queryKey: storyKeys.all }),
   })
 }
 
@@ -176,12 +170,9 @@ export function useImportPack() {
 export interface PackStore {
   /** The keeper's story with this meta.id, if any; throws when the lookup fails or finds several (`existingStory`). */
   find(owner: string, metaId: string): Promise<Tables<'stories'> | null>
-  insert(owner: string, content: Json): Promise<Tables<'stories'>>
-  setContent(id: string, content: Json): Promise<Tables<'stories'>>
-  setPackFiles(id: string, files: string[]): Promise<void>
-  remove(id: string): Promise<void>
+  commit(target: PackRow, content: Json, previous: Tables<'stories'> | null, copiedFrom?: string): Promise<Tables<'stories'>>
+  read(id: string): Promise<Tables<'stories'> | null>
   writePack: typeof writePack
-  writeStoryJson: typeof writeStoryJson
   deletePack: typeof deletePack
 }
 
@@ -200,37 +191,53 @@ export function existingStory<Row>(found: { data: Row[] | null; error: Error | {
 const packStore: PackStore = {
   find: async (owner, metaId) =>
     existingStory(await supabase.from('stories').select('*').eq('owner_id', owner).eq('content->meta->>id', metaId).limit(2), metaId),
-  insert: async (owner, content) => {
-    const { data, error } = await supabase.from('stories').insert({ owner_id: owner, visibility: 'private', content }).select('*').single()
+  commit: async (target, content, previous, copiedFrom) => {
+    const values = { content, pack_files: target.pack_files, pack_revision: target.pack_revision }
+    const query = previous
+      ? supabase.from('stories').update(values).eq('id', target.id).eq('updated_at', previous.updated_at)
+      : supabase.from('stories').insert({ ...values, id: target.id, owner_id: target.owner_id, visibility: 'private', copied_from: copiedFrom })
+    const { data, error } = await query.select('*').single()
     if (error) throw error
     return data
   },
-  setContent: async (id, content) => {
-    const { data, error } = await supabase.from('stories').update({ content }).eq('id', id).select('*').single()
+  read: async (id) => {
+    const { data, error } = await supabase.from('stories').select('*').eq('id', id).maybeSingle()
     if (error) throw error
     return data
-  },
-  setPackFiles: async (id, files) => {
-    const { error } = await supabase.from('stories').update({ pack_files: files }).eq('id', id)
-    if (error) throw error
-  },
-  remove: async (id) => {
-    const { error } = await supabase.from('stories').delete().eq('id', id)
-    if (error) throw error
   },
   writePack,
-  writeStoryJson,
   deletePack,
 }
 
-/**
- * The import itself, apart from React and Supabase so it can be tested.
- *
- * The files go to Storage first and the story's content changes last, so a failed upload (a
- * refused file, a network drop) leaves the keeper's story as it was. What a failed import did
- * upload is never left unlisted: a new story is removed with its files, an existing one lists
- * them in `pack_files`, where deleting the story or importing again finds them.
- */
+// Storage and Postgres cannot share a transaction. Stage under a fresh UUID, then
+// publish the manifest and story together. A lost response requires reconciliation.
+export async function publishPack(
+  store: PackStore, owner: string, story: unknown, previous: Tables<'stories'> | null,
+  paths: string[], stage: (target: PackRow) => Promise<void>, copiedFrom?: string,
+): Promise<StoryRow> {
+  const target = {
+    id: previous?.id ?? crypto.randomUUID(), owner_id: owner,
+    pack_revision: crypto.randomUUID(), pack_files: paths,
+  }
+  let staged = false
+  let published: Tables<'stories'>
+  try {
+    await stage(target)
+    staged = true
+    published = await store.commit(target, story as Json, previous, copiedFrom)
+  } catch (error) {
+    // Don't remove a possibly live folder if even the reconciliation read fails.
+    const current = staged ? await store.read(target.id) : null
+    if (current?.pack_revision !== target.pack_revision) {
+      await store.deletePack(target).catch(() => undefined)
+      throw error
+    }
+    published = current
+  }
+  if (previous) await store.deletePack(previous).catch((error) => console.error('Previous pack cleanup failed', error))
+  return asStory(published)
+}
+
 export async function importPack(
   store: PackStore,
   owner: string,
@@ -239,44 +246,8 @@ export async function importPack(
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ row: StoryRow; replaced: boolean }> {
   const metaId = (story.meta as { id: string }).id
-  const content = story as unknown as Json
-  const paths = files.map((f) => f.path)
   const existing = await store.find(owner, metaId)
-  // Cleaning up after a failure must not hide the failure itself.
-  const quietly = (work: Promise<unknown>) => work.catch(() => undefined)
-
-  if (!existing) {
-    // The folder is named after the row, so the row comes first; it goes away if the files don't arrive.
-    const created = await store.insert(owner, content)
-    try {
-      await store.writePack(created, story, files, onProgress)
-    } catch (e) {
-      await quietly(store.remove(created.id))
-      await quietly(store.deletePack({ ...created, pack_files: paths }))
-      throw e
-    }
-    return { row: asStory({ ...created, pack_files: paths }), replaced: false }
-  }
-
-  // writePack reports story.json, then each file in order: `arrived` counts the files stored.
-  let arrived = 0
-  try {
-    await store.writePack(existing, story, files, (done, total) => {
-      arrived = done - 1
-      onProgress?.(done, total)
-    })
-  } catch (e) {
-    // writePack stops at the first refused file, before it removes anything: the old files are
-    // all still there, next to the new ones that did arrive.
-    await quietly(store.writeStoryJson(existing, existing.content))
-    await quietly(store.setPackFiles(existing.id, [...new Set([...existing.pack_files, ...paths.slice(0, arrived)])]))
-    throw e
-  }
-  try {
-    const updated = await store.setContent(existing.id, content)
-    return { row: asStory({ ...updated, pack_files: paths }), replaced: true }
-  } catch (e) {
-    await quietly(store.writeStoryJson(existing, existing.content))
-    throw e
-  }
+  const row = await publishPack(store, owner, story, existing, files.map((f) => f.path),
+    (target) => store.writePack(target, story, files, onProgress))
+  return { row, replaced: !!existing }
 }

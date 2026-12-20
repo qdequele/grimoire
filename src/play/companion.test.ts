@@ -40,6 +40,14 @@ describe('companion helpers', () => {
     expect(diffPoints(pointsFromState(S, 's'), applied)).toEqual([])
   })
 
+  it('reopens with missed phone HP and unsent keeper SAN even after a later snapshot', () => {
+    const S = stateOf()
+    S.pointsBase = { c1: { pv: 10, san: 12, chance: 12, pm: 13 } }
+    const remote = row({ pv: 8, san: 12, chance: 12, pm: 13, source: 'keeper' })
+    const out = applyPoints(S, 's', [remote], Date.parse(remote.updatedAt) + 100)
+    expect(pointsFromState(out, 's').get('c1')).toMatchObject({ pv: 8, san: 11 })
+  })
+
   it('applyPoints ignores keeper rows and rows older than since', () => {
     const S = stateOf()
     const since = Date.parse('2026-01-01T00:00:00Z')

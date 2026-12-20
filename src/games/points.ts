@@ -11,13 +11,12 @@ const sameChecks = (a: string[], b: string[]) => a.length === b.length && a.ever
 
 /**
  * What the keeper sends to game_points for one investigator: only the fields that differ from what
- * the table is known to hold (`last`), or null when nothing does. The whole row when the table has
- * none yet (`inTable` false), or nothing is known of it.
+ * the table is known to hold (`last`), or null when nothing does. The whole row only when there is no baseline.
+ * The caller separately initializes a missing row without overwriting a concurrent insert.
  */
 export function keeperPatch(
   now: PointsWithChecks,
   last: PointsWithChecks | undefined,
-  inTable: boolean,
 ): (Partial<Points> & { checks?: string[] }) | null {
   const whole = { pv: now.pv, san: now.san, chance: now.chance, pm: now.pm, checks: now.checks }
   if (!last) return whole
@@ -25,7 +24,7 @@ export function keeperPatch(
   for (const f of POINT_FIELDS) if (now[f] !== last[f]) patch[f] = now[f]
   if (!sameChecks(now.checks, last.checks)) patch.checks = now.checks
   if (!Object.keys(patch).length) return null
-  return inTable ? patch : whole
+  return patch
 }
 
 /**

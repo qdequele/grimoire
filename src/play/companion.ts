@@ -90,8 +90,21 @@ const POINT_LABELS: Array<[keyof Points, string, string]> = [
  */
 export function applyPoints(S: LegacyState, storyId: string, rows: PointsRow[], since: number): LegacyState {
   const fresh = new Map<string, PointsRow>()
+  const bases = S.pointsBase as Record<string, Points> | undefined
+  const local = pointsFromState(S, storyId)
   for (const r of rows) {
-    if (r.source === 'phone' && Date.parse(r.updatedAt) > since) fresh.set(r.characterId, r)
+    const base = bases?.[r.characterId]
+    const slot = local.get(r.characterId)
+    if (!base || !slot) {
+      // Older saves have no per-field baseline.
+      if (r.source === 'phone' && Date.parse(r.updatedAt) > since) fresh.set(r.characterId, r)
+      continue
+    }
+    const next = { ...r }
+    for (const [field] of POINT_LABELS) {
+      if (r[field] === base[field]) next[field] = slot[field]
+    }
+    fresh.set(r.characterId, next)
   }
   if (!fresh.size) return S
   const scen = (S.scen ?? {}) as Record<string, { party?: Slot[]; journal?: JournalEntry[] } & Record<string, unknown>>

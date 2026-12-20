@@ -2,20 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { INITIAL_SCREEN, type ScreenHandout, type ScreenState } from '@/screen/state'
 
 // A stand-in for the database: every write of games.screen is recorded, and refused while `down`.
-const db = { down: false, writes: [] as ScreenState[] }
+const db = { archiveError: '', down: false, writes: [] as ScreenState[] }
 
 vi.mock('@/lib/supabase', () => ({
   supabase: {
-    from: () => ({
+    from: (table: string) => table === 'game_documents' ? {
+      select: () => ({ eq: () => ({ not: async () => ({ data: [], error: null }) }) }),
+      upsert: async () => ({ error: db.archiveError ? { message: db.archiveError } : null }),
+    } : ({
       update: (values: { screen: ScreenState }) => ({
         eq: async () => {
           db.writes.push(values.screen)
           return { error: db.down ? { message: 'Failed to fetch' } : null }
         },
       }),
-      // The kept documents (game_documents): nothing stored, every write accepted.
-      upsert: async () => ({ error: null }),
-      select: () => ({ eq: () => ({ not: async () => ({ data: [], error: null }) }) }),
     }),
     storage: { from: () => ({ createSignedUrl: async () => ({ data: { signedUrl: 'https://db.example/signed' }, error: null }) }) },
   },
@@ -34,6 +34,7 @@ describe('ScreenControl: a write of games.screen that fails', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     db.down = false
     db.writes = []
+    db.archiveError = ''
     control = new ScreenControl('game', STORY, INITIAL_SCREEN)
   })
   afterEach(() => {
@@ -127,6 +128,28 @@ describe('ScreenControl: a write of games.screen that fails', () => {
     win.dispatchEvent(new Event('online'))
     await after(0)
     expect(db.writes).toHaveLength(7)
+  })
+
+  it('only announces an archived handout after the retry succeeds', async () => {
+    const kept = vi.fn()
+    control.onKept(kept)
+    db.archiveError = 'offline'
+    control.dispatch({ type: 'show', handout: NOTE })
+    await after(0)
+    expect(kept).not.toHaveBeenCalled()
+    db.archiveError = ''
+    await after(2000)
+    expect(kept).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports the document limit without announcing success', async () => {
+    control.dispose()
+    const failed = vi.fn()
+    control = new ScreenControl('game', STORY, INITIAL_SCREEN, failed)
+    db.archiveError = 'too_many_documents'
+    control.dispatch({ type: 'show', handout: NOTE })
+    await after(0)
+    expect(failed).toHaveBeenCalledTimes(1)
   })
 
   it('stops with the game page', async () => {

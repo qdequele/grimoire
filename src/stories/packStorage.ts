@@ -8,10 +8,11 @@ const BUCKET = 'story-packs'
 export interface PackRow {
   id: string
   owner_id: string | null
+  pack_revision?: string | null
   pack_files: string[]
 }
 
-export const packFolder = (row: PackRow) => `${row.owner_id ?? 'marketplace'}/${row.id}`
+export const packFolder = (row: PackRow) => `${row.owner_id ?? 'marketplace'}/${row.id}${row.pack_revision ? '/' + row.pack_revision : ''}`
 
 const storyJson = (story: unknown) =>
   new Blob([JSON.stringify(story, null, 2) + '\n'], { type: 'application/json' })
@@ -24,10 +25,7 @@ export async function writeStoryJson(row: PackRow, story: unknown) {
   if (error) throw error
 }
 
-/**
- * Store a whole pack: story.json and every file, replacing an earlier version (files the new pack
- * no longer has are removed). Records the file list on the story.
- */
+/** Stage a complete pack in an unpublished folder. */
 export async function writePack(row: PackRow, story: unknown, files: PackFile[], onProgress?: (done: number, total: number) => void) {
   const folder = packFolder(row)
   const total = files.length + 1
@@ -40,11 +38,6 @@ export async function writePack(row: PackRow, story: unknown, files: PackFile[],
     if (error) throw new Error(`${f.path} : ${error.message}`)
     onProgress?.(i + 2, total)
   }
-  const kept = new Set(files.map((f) => f.path))
-  const stale = row.pack_files.filter((p) => !kept.has(p)).map((p) => `${folder}/${p}`)
-  if (stale.length) await supabase.storage.from(BUCKET).remove(stale)
-  const { error } = await supabase.from('stories').update({ pack_files: [...kept] }).eq('id', row.id)
-  if (error) throw error
 }
 
 /** Copy a pack's files to another story's folder (copying a marketplace story keeps its images). */
@@ -53,7 +46,6 @@ export async function copyPackFiles(from: PackRow, to: PackRow) {
     const { error } = await supabase.storage.from(BUCKET).copy(`${packFolder(from)}/${p}`, `${packFolder(to)}/${p}`)
     if (error) throw new Error(`${p} : ${error.message}`)
   }
-  if (from.pack_files.length) await supabase.from('stories').update({ pack_files: from.pack_files }).eq('id', to.id)
 }
 
 /** The pack as a .zip: the story as the app has it, plus every stored file. */
@@ -72,5 +64,11 @@ export async function downloadPack(row: PackRow & { content: unknown }): Promise
 /** Remove a story's pack (with the story). */
 export async function deletePack(row: PackRow) {
   const folder = packFolder(row)
-  await supabase.storage.from(BUCKET).remove([`${folder}/story.json`, ...row.pack_files.map((p) => `${folder}/${p}`)])
+  const { data: referenced, error } = await supabase.rpc('referenced_pack_paths', { p_folder: folder })
+  if (error) throw error
+  const keep = new Set(referenced)
+  const paths = ['story.json', ...row.pack_files].map((p) => `${folder}/${p}`).filter((p) => !keep.has(p))
+  if (!paths.length) return
+  const result = await supabase.storage.from(BUCKET).remove(paths)
+  if (result.error) throw result.error
 }

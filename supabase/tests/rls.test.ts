@@ -315,3 +315,28 @@ describe('feedback', () => {
     expect(over.error?.message).toContain('feedback_limit')
   })
 })
+
+describe('durable scan checkpoints', () => {
+  it('only lets the service claim a page range once and rolls back a failed publication', async () => {
+    const { data: row } = await service.from('story_imports').insert({ owner_id: alice.id }).select('id').single()
+    const claim = { p_owner: alice.id, p_import: row!.id, p_offset: 0, p_pages: 2 }
+    expect((await alice.client.rpc('claim_import_batch', claim)).error).not.toBeNull()
+    expect((await alice.client.rpc('expired_import_pages')).error).not.toBeNull()
+    const results = await Promise.all([service.rpc('claim_import_batch', claim), service.rpc('claim_import_batch', claim)])
+    expect(results.map((r) => r.error)).toEqual([null, null])
+    const ids = results.map((r) => r.data).filter(Boolean)
+    expect(ids).toHaveLength(1)
+    const finish = {
+      p_owner: alice.id, p_import: row!.id, p_offset: 0, p_batch: ids[0]!,
+      p_content: story('Checkpoint'), p_draft: {}, p_input: 1, p_output: 2,
+    }
+    expect((await alice.client.rpc('finish_import_batch', finish)).error).not.toBeNull()
+    // The malformed acts field fails after marking the batch saved, in the same transaction.
+    expect((await service.rpc('finish_import_batch', { ...finish, p_content: { acts: 'broken' } })).error).not.toBeNull()
+    expect((await service.from('story_import_batches').select('active, saved').eq('id', ids[0]!).single()).data)
+      .toEqual({ active: true, saved: false })
+    expect((await service.rpc('finish_import_batch', finish)).error).toBeNull()
+    expect((await service.rpc('claim_import_batch', claim)).data).toBeNull()
+    expect((await service.from('story_imports').select('page_count').eq('id', row!.id).single()).data?.page_count).toBe(2)
+  })
+})

@@ -241,7 +241,9 @@ describe('mcp: creating a story', () => {
       const night = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><!-- sky --><rect width="1600" height="900" fill="#0b1020"/></svg>'
       const folder = `${alice.id}/${storyId}`
       const read = async (path: string) => {
-        const { data, error } = await alice.db.storage.from('story-packs').download(`${folder}/${path}`)
+        const { data: current } = await alice.db.from('stories').select('pack_revision').eq('id', storyId).single()
+        const prefix = current?.pack_revision ? `${folder}/${current.pack_revision}` : folder
+        const { data, error } = await alice.db.storage.from('story-packs').download(`${prefix}/${path}`)
         return error ? null : await data!.text()
       }
       const row = async () => (await alice.db.from('stories').select('content, pack_files, updated_at').eq('id', storyId).single()).data!
@@ -305,6 +307,17 @@ describe('mcp: creating a story', () => {
       expect((await call(bob, 'save_image', { storyId, version: removed.version, name: 'x.svg', svg: night })).error).toMatch(/^not_found/)
       const { data: usage } = await service.from('ai_usage').select('input_tokens').eq('owner_id', alice.id).eq('kind', 'mcp-edit')
       expect(usage!.filter((u) => u.input_tokens > 0)).toHaveLength(3)
+
+      for (const colors of [['#123456', '#234567'], ['#345678', '#456789']]) {
+        const version = (await row()).updated_at
+        const results = await Promise.all(colors.map((color) => call(alice, 'save_image', {
+          storyId, version, name: 'race.svg', svg: night.replace('#0b1020', color),
+        })))
+        const winner = results.findIndex((r) => r.version)
+        expect(winner).toBeGreaterThanOrEqual(0)
+        expect(results[1 - winner].error).toMatch(/^conflict/)
+        expect(await read('images/race.svg')).toContain(colors[winner])
+      }
     })
 
     it('does not edit a story a creation is still writing', async () => {

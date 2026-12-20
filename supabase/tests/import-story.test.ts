@@ -133,6 +133,10 @@ describe('import-story', () => {
     const prompt = JSON.stringify(requests.at(-1)!.body.messages)
     expect(prompt).toContain('front-room')
     expect(prompt).toContain('pages 2-2 of 2')
+    const before = requests.length
+    const replay = await invoke({ importId: first.body.importId, pagePaths: [`${folder}/002.png`], firstPage: 2, totalPages: 2, lang: 'en' })
+    expect(replay.status).toBe(409)
+    expect(requests).toHaveLength(before)
   })
 
   it("refuses pages outside the caller's folder", async () => {

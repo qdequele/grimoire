@@ -18,6 +18,7 @@ import { TableLinksDialog, type TableMember } from './TableLinksDialog'
 import { ScreenControl, screenStory } from './screen'
 import { ScreenDialog } from './ScreenDialog'
 import { engineQueue, gameView, inOrder } from './live'
+import { progressKey, progressWriter } from './progress'
 import { keeperPatch, mergeRow, POINT_FIELDS, type PointField, type PointsWithChecks } from './points'
 import { keeperRoll, rollFeed } from './rolls'
 import { showRollToast } from './RollToast'
@@ -158,11 +159,17 @@ export function GamePage() {
       .filter((c): c is CharacterRow => !!c)
     const accountIds = new Set(party.map((c) => c.id))
     // Ambiance screen: follows the engine's scene, the keeper pushes handouts from the dialog.
-    const screenControl = new ScreenControl(g.id, screenStory(start.game.story), g.screen ? parseScreen(g.screen) : null)
+    const screenControl = new ScreenControl(g.id, screenStory(start.game.story), g.screen ? parseScreen(g.screen) : null,
+      () => {
+        const t = tRef.current
+        toast.error(t('Impossible de conserver ce document pour les joueurs.'))
+      })
     const sceneOf = (S: LegacyState) => ((S.scen ?? {}) as Record<string, { scene?: string } | undefined>)[storyId]?.scene
     const toMember = (c: CharacterRow): TableMember => ({ id: c.id, name: c.data.name, player: c.player?.name ?? undefined, photo: c.photo })
 
     // What game_points is known to hold (read from it, or sent to it), per account investigator.
+    // Confirmed values, excluding optimistic writes, for three-way merges on reload.
+    const baseline: Tracked = new Map()
     let lastWritten: Tracked = new Map()
     // Investigators who have a game_points row: their writes carry only the fields that changed.
     const inTable = new Set<string>()
@@ -199,19 +206,21 @@ export function GamePage() {
     let timer: ReturnType<typeof setTimeout> | undefined
     let pending: LegacyState | null = null
     // Last progression written per investigator, to only write what changed.
-    const written = new Map(party.map((c) => [c.id, JSON.stringify(c.data.progress ?? null)]))
+    const written = new Map(party.map((c) => [c.id, progressKey(c.data.progress)]))
+    const writeProgress = progressWriter(written, async (id, value) => {
+      const { error } = await supabase.rpc('save_character_progress', { p_character: id, p_progress: JSON.parse(value) })
+      if (error) throw error
+      void qc.invalidateQueries({ queryKey: characterKeys.all, refetchType: 'none' })
+    }, (error) => {
+      console.error('Progress save failed', error)
+      const t = tRef.current
+      toast.error(t('Impossible de sauvegarder la progression.'))
+    })
     const saveProgress = (legacy: LegacyState) => {
       const prog = (legacy.prog ?? {}) as Record<string, Record<string, unknown>>
       for (const c of party) {
         const { player: _p, owner: _o, ...progress } = prog[c.id] ?? {}
-        const json = JSON.stringify(progress)
-        if (written.get(c.id) === json) continue
-        written.set(c.id, json)
-        // The progress key only, written on the server: the rest of the sheet may have been
-        // corrected since the game started (the wizard in another tab, the MCP connector).
-        void supabase
-          .rpc('save_character_progress', { p_character: c.id, p_progress: progress as unknown as Json })
-          .then(({ error }) => error && console.error('Progress save failed', error))
+        writeProgress(c.id, progressKey(progress))
       }
     }
     /** Account investigators' points in this state (in-game investigators have no game_points row). */
@@ -227,34 +236,44 @@ export function GamePage() {
     const sendPoints = (cid: string, patch: NonNullable<ReturnType<typeof keeperPatch>>, before: PointsWithChecks | undefined) => {
       const fields = POINT_FIELDS.filter((f) => patch[f] !== undefined)
       sending.set(cid, [...(sending.get(cid) ?? []), ...fields])
-      void supabase
-        .from('game_points')
-        .upsert({ game_id: g.id, character_id: cid, ...patch, source: 'keeper' })
-        .then(({ error }) => {
-          const left = [...(sending.get(cid) ?? [])]
-          for (const f of fields) left.splice(left.indexOf(f), 1)
-          sending.set(cid, left)
-          if (error) {
-            console.error('Points save failed', error)
-            // Not written: the table still holds what it held, so the next save sends these again.
-            const held = lastWritten.get(cid)
-            if (!before) lastWritten.delete(cid)
-            else if (held) {
-              for (const f of fields) if (held[f] === patch[f]) held[f] = before[f]
-              if (patch.checks && held.checks.join('\n') === patch.checks.join('\n')) held.checks = before.checks
-            }
-            return
+      const persist = async () => {
+        const key = { game_id: g.id, character_id: cid, source: 'keeper' }
+        if (!inTable.has(cid) && before) {
+          // A phone can create the first row before its hint arrives. Never overwrite
+          // that row with a whole snapshot. On conflict only apply the keeper's delta.
+          const inserted = await supabase.from('game_points')
+            .upsert({ ...key, ...before, ...patch }, { ignoreDuplicates: true }).select('character_id')
+          if (inserted.error || inserted.data.length) return inserted
+        }
+        return supabase.from('game_points').upsert({ ...key, ...patch })
+      }
+      void persist().then(({ error }) => {
+        const left = [...(sending.get(cid) ?? [])]
+        for (const f of fields) left.splice(left.indexOf(f), 1)
+        sending.set(cid, left)
+        if (error) {
+          console.error('Points save failed', error)
+          // Not written: the table still holds what it held, so the next save sends these again.
+          const held = lastWritten.get(cid)
+          if (!before) lastWritten.delete(cid)
+          else if (held) {
+            for (const f of fields) if (held[f] === patch[f]) held[f] = before[f]
+            if (patch.checks && held.checks.join('\n') === patch.checks.join('\n')) held.checks = before.checks
           }
-          inTable.add(cid)
-          // The row as it is once the write is in: a phone may have changed it meanwhile.
-          if (!disposed) readPoints(cid)
-        })
+          return
+        }
+        const base = baseline.get(cid) ?? before
+        if (base) baseline.set(cid, { ...base, ...patch })
+        inTable.add(cid)
+        // The row as it is once the write is in: a phone may have changed it meanwhile.
+        if (!disposed) readPoints(cid)
+      })
     }
     const savePoints = (legacy: LegacyState) => {
       const now = accountPoints(legacy)
       for (const [cid, v] of now) {
         const before = lastWritten.get(cid)
-        const patch = keeperPatch(v, before, inTable.has(cid))
+        const patch = keeperPatch(v, before)
         if (patch) sendPoints(cid, patch, before)
       }
       lastWritten = now
@@ -303,6 +322,7 @@ export function GamePage() {
       inTable.add(cid)
       const last = lastWritten.get(cid)
       const current = latest ? pointsFromState(latest, storyId).get(cid) : undefined
+      baseline.set(cid, r)
       const merged = mergeRow(r, last, current, new Set(sending.get(cid)))
       lastWritten.set(cid, { ...merged.table, checks: last?.checks ?? r.checks })
       if (merged.changed) e.setPoints(cid, merged.engine)
@@ -347,7 +367,7 @@ export function GamePage() {
           const legacy = toLegacyCharacter(row.id, row.data)
           party.push(row)
           accountIds.add(row.id)
-          written.set(row.id, JSON.stringify(row.data.progress ?? null))
+          written.set(row.id, progressKey(row.data.progress))
           e.addMember(legacy, row.player?.name ?? '', row.data.progress)
           e.setPhotos(photos)
           const r = newer(p.data ? toPointsRow(p.data) : undefined, early.get(row.id))
@@ -441,7 +461,10 @@ export function GamePage() {
         loadState: (f) => {
           const list = party.map((c) => ({ id: c.id, data: c.data, player: c.player?.name }))
           const saved = newest(g.state.legacy, g.id)
-          let S = saved ? withAccountProgress(saved, list) : freshState(f, { storyId, party: list })
+          // An unconfirmed change survives reopening when the account still has its baseline.
+          const bases = saved?.progressBase as Record<string, string> | undefined
+          const toRefresh = list.filter((c) => bases?.[c.id] !== written.get(c.id))
+          let S = saved ? withAccountProgress(saved, toRefresh) : freshState(f, { storyId, party: list })
           S = addMissingMembers(S, f, storyId, list)
           S = applyPoints(S, storyId, rows, since)
           // What game_points holds, so keeper changes that never reached it (tab closed before the
@@ -449,6 +472,7 @@ export function GamePage() {
           const db = new Map(rows.map((r) => [r.characterId, r]))
           lastWritten = new Map([...accountPoints(S)].map(([cid, v]) => {
             const r = db.get(cid)
+            baseline.set(cid, r ?? v)
             return [cid, r ? { pv: r.pv, san: r.san, chance: r.chance, pm: r.pm, checks: [...r.checks] } : v]
           }))
           screenControl.sceneChanged(sceneOf(S))
@@ -457,6 +481,8 @@ export function GamePage() {
         },
         save: (s) => {
           const copy = JSON.parse(JSON.stringify(s)) as LegacyState
+          copy.pointsBase = Object.fromEntries(baseline)
+          copy.progressBase = Object.fromEntries(written)
           try {
             localStorage.setItem(localKey(g.id), JSON.stringify(copy))
           } catch {

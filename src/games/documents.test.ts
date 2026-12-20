@@ -23,8 +23,8 @@ describe('documents kept for the players', () => {
       .toMatchObject({ game_id: 'g', key: 'handout:x', title: 'Lettre', body: 'Texte', image: null })
     expect(documentRow('g', { key: 'upload:p', title: '', image: { bucket: 'screen-images', path: 'p' } }, { bucket: 'screen-images', path: 'p', url: 'https://x.test/p', until: 1 }))
       .toMatchObject({ body: null, image: { url: 'https://x.test/p' } })
-    // A picture that could not be signed and no text: nothing to keep.
-    expect(documentRow('g', { key: 'upload:p', title: '', image: { bucket: 'screen-images', path: 'p' } }, null)).toBeNull()
+    // An unsigned picture is still renewable.
+    expect(documentRow('g', { key: 'upload:p', title: '', image: { bucket: 'screen-images', path: 'p' } }, null)).toMatchObject({ image: { bucket: 'screen-images', path: 'p' } })
     const long = documentRow('g', { key: 'k'.repeat(400), title: 't'.repeat(300), text: 'x'.repeat(30_000), image: null }, null)!
     expect([long.key.length, long.title.length, long.body!.length]).toEqual([300, 200, 20_000])
   })

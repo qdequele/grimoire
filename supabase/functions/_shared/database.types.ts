@@ -618,6 +618,7 @@ export type Database = {
           lang: string | null
           owner_id: string | null
           pack_files: string[]
+          pack_revision: string | null
           published_at: string | null
           summary: string | null
           title: string | null
@@ -632,6 +633,7 @@ export type Database = {
           lang?: never
           owner_id?: string | null
           pack_files?: string[]
+          pack_revision?: string | null
           published_at?: string | null
           summary?: never
           title?: never
@@ -646,6 +648,7 @@ export type Database = {
           lang?: never
           owner_id?: string | null
           pack_files?: string[]
+          pack_revision?: string | null
           published_at?: string | null
           summary?: never
           title?: never
@@ -746,6 +749,7 @@ export type Database = {
       }
       story_import_batches: {
         Row: {
+          active: boolean
           created_at: string
           id: string
           import_id: string | null
@@ -754,6 +758,7 @@ export type Database = {
           saved: boolean
         }
         Insert: {
+          active?: boolean
           created_at?: string
           id?: string
           import_id?: string | null
@@ -762,6 +767,7 @@ export type Database = {
           saved?: boolean
         }
         Update: {
+          active?: boolean
           created_at?: string
           id?: string
           import_id?: string | null
@@ -901,6 +907,15 @@ export type Database = {
     }
     Functions: {
       character_photo_ok: { Args: { p: string }; Returns: boolean }
+      claim_import_batch: {
+        Args: {
+          p_import: string
+          p_offset: number
+          p_owner: string
+          p_pages: number
+        }
+        Returns: string
+      }
       companion_add_note: {
         Args: { p_body: string; p_character: string; p_token: string }
         Returns: string
@@ -1037,6 +1052,12 @@ export type Database = {
         Args: { p_delta: number; p_item: string; p_token: string }
         Returns: number
       }
+      expired_import_pages: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          path: string
+        }[]
+      }
       feedback_inbox: {
         Args: { p_kind?: string; p_limit?: number; p_status?: string }
         Returns: {
@@ -1054,6 +1075,19 @@ export type Database = {
           user_agent: string
         }[]
       }
+      finish_import_batch: {
+        Args: {
+          p_batch: string
+          p_content: Json
+          p_draft: Json
+          p_import: string
+          p_input: number
+          p_offset: number
+          p_output: number
+          p_owner: string
+        }
+        Returns: string
+      }
       import_pages_used: { Args: { p_owner: string }; Returns: number }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       item_add_uses: {
@@ -1065,6 +1099,7 @@ export type Database = {
         Args: { p_owner: string; p_weapon: string }
         Returns: number
       }
+      referenced_pack_paths: { Args: { p_folder: string }; Returns: string[] }
       reload_item: { Args: { p_weapon: string }; Returns: number }
       reserve_ai_usage: {
         Args: {

@@ -63,7 +63,7 @@ export const PRIVACY: Bilingual = {
         blocks: [
           [
             'Les données du compte et tout ce que tu as créé : tant que le compte existe.',
-            'Les pages envoyées pour un import : effacées après chaque appel.',
+            'Les pages envoyées pour un import : effacées après chaque appel. Un nettoyage horaire supprime les envois abandonnés depuis plus d’une heure.',
             'Les jets de dés : les 100 derniers par partie.',
             'Les compteurs d’utilisation : le mois en cours et l’historique utile au contrôle des limites.',
             'Après la suppression d’un compte, ses données sont effacées sous 30 jours, sauvegardes techniques comprises.',
@@ -153,7 +153,7 @@ export const PRIVACY: Bilingual = {
         blocks: [
           [
             'Account data and everything you created: as long as the account exists.',
-            'Pages sent for an import: deleted after every call.',
+            'Pages sent for an import: deleted after every call. An hourly cleanup removes abandoned uploads older than one hour.',
             'Dice rolls: the latest 100 per game.',
             'Usage counters: the current month and the history needed to enforce the limits.',
             'After an account is deleted, its data is erased within 30 days, technical backups included.',
