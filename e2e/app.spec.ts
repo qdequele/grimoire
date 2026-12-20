@@ -846,6 +846,27 @@ test.describe('AI features (fake Claude API)', () => {
     await expect(page.getByText('Import privé')).toBeVisible()
   })
 
+  test('a lost first response resumes from the committed checkpoint without charging twice', async ({ page }) => {
+    await signUp(page)
+    await page.goto('/stories/import')
+    await page.getByRole('tab', { name: 'Pages scannées (IA)' }).click()
+    const calls: number[] = []
+    await page.route('**/functions/v1/import-story', async (route) => {
+      calls.push(route.request().postDataJSON().firstPage)
+      if (calls.length > 1) return route.continue()
+      const response = await route.fetch()
+      expect(response.ok()).toBe(true)
+      await route.fulfill({ status: 504, json: { error: { message: 'Response lost' } } })
+    })
+    const buffer = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+    await page.getByTestId('page-input').setInputFiles([1, 2, 3].map((n) => ({ name: `p${n}.png`, mimeType: 'image/png', buffer })))
+    await page.getByRole('button', { name: 'Importer 3 pages' }).click()
+    await page.getByRole('button', { name: 'Reprendre à la page 1' }).click()
+    await expect(page.getByText('Import terminé')).toBeVisible()
+    expect(calls).toEqual([1, 3])
+    await expect(page.getByText(/3 pages importées ce mois-ci/)).toBeVisible()
+  })
+
   test('an import that stopped half-way resumes where it was, in the same story', async ({ page }) => {
     test.setTimeout(120_000) // three function calls
     await signUp(page)

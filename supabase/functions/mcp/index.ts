@@ -355,7 +355,7 @@ async function loadOwnStory(ctx: Ctx, storyId: unknown) {
   if (!id) throw new ToolError('bad_request', 'storyId is required.')
   const { data } = await ctx.db
     .from('stories')
-    .select('id, content, updated_at, pack_files')
+    .select('id, content, updated_at, pack_files, pack_revision')
     .eq('id', id)
     .eq('owner_id', ctx.userId)
     .eq('visibility', 'private')
@@ -459,7 +459,7 @@ async function editStory(ctx: Ctx, args: Record<string, unknown>) {
     .select('updated_at')
   if (error) throw error
   if (!data?.length) throw new ToolError('conflict', CONFLICT)
-  await writePackJson(ctx.db, ctx.userId, current.id, story)
+  await writePackJson(ctx.db, ctx.userId, current.id, story, current.pack_revision)
   await ctx.admin.from('ai_usage').insert({ owner_id: ctx.userId, kind: 'mcp-edit', input_tokens: 0, output_tokens: 0 })
   return { storyId: current.id, version: data[0].updated_at, url: storyUrl(current.id), validationErrors }
 }
@@ -467,8 +467,7 @@ async function editStory(ctx: Ctx, args: Record<string, unknown>) {
 /**
  * Store, replace, attach or remove an SVG picture of a story's pack. The file, stories.pack_files,
  * stories.content and the pack's story.json change together: the row update is conditional on the
- * version, and a file uploaded for a refused update is removed again (a replaced file can't be
- * restored, but the story still points at a valid picture under the same name).
+ * version. Each writer owns a fresh folder even for same-name replacements.
  */
 async function saveImage(ctx: Ctx, args: Record<string, unknown>) {
   if (!str(args.version)) throw new ToolError('bad_request', 'version is required (from get_story).')
@@ -501,34 +500,48 @@ async function saveImage(ctx: Ctx, args: Record<string, unknown>) {
     refuseNewSchemaErrors(current.content, story)
   }
   const packFiles = req.remove ? files.filter((f) => f !== req.path) : stored ? files : [...files, req.path]
-  const objectPath = `${ctx.userId}/${current.id}/${req.path}`
+  const base = `${ctx.userId}/${current.id}`
+  const source = current.pack_revision ? `${base}/${current.pack_revision}` : base
+  const revision = crypto.randomUUID()
+  const folder = `${base}/${revision}`
   const bucket = ctx.db.storage.from(PACK_BUCKET)
-
-  if (safe) {
-    const { error } = await bucket.upload(objectPath, new Blob([safe.svg], { type: 'image/svg+xml' }), { upsert: true, contentType: 'image/svg+xml' })
+  let updatedAt: string
+  try {
+    for (const path of packFiles) {
+      const { error } = safe && path === req.path
+        ? await bucket.upload(`${folder}/${path}`, new Blob([safe.svg], { type: 'image/svg+xml' }), { contentType: 'image/svg+xml' })
+        : await bucket.copy(`${source}/${path}`, `${folder}/${path}`)
+      if (error) throw error
+    }
+    const manifest = await bucket.upload(`${folder}/story.json`, new Blob([JSON.stringify(story, null, 2) + '\n'], { type: 'application/json' }))
+    if (manifest.error) throw manifest.error
+    const { data, error } = await ctx.db.from('stories')
+      .update({ content: story as Json, pack_files: packFiles, pack_revision: revision })
+      .eq('id', current.id).eq('owner_id', ctx.userId).eq('updated_at', version)
+      .select('updated_at').maybeSingle()
     if (error) throw error
+    if (!data) throw new ToolError('conflict', CONFLICT)
+    updatedAt = data.updated_at
+  } catch (error) {
+    // Reconcile an ambiguous response before deleting anything. Never touch another writer's folder.
+    const live = await loadOwnStory(ctx, current.id)
+    if (live.pack_revision !== revision) {
+      await bucket.remove(['story.json', ...packFiles].map((path) => `${folder}/${path}`))
+      if (live.updated_at !== current.updated_at) throw new ToolError('conflict', CONFLICT)
+      throw error
+    }
+    updatedAt = live.updated_at
   }
-  const { data, error } = await ctx.db
-    .from('stories')
-    .update({ content: story as Json, pack_files: packFiles })
-    .eq('id', current.id)
-    .eq('owner_id', ctx.userId)
-    .eq('updated_at', version)
-    .select('updated_at')
-  if (error || !data?.length) {
-    if (safe && !stored) await bucket.remove([objectPath])
-    if (error) throw error
-    throw new ToolError('conflict', CONFLICT)
+  const refs = await ctx.db.rpc('referenced_pack_paths', { p_folder: source })
+  if (!refs.error) {
+    const keep = new Set(refs.data)
+    const retired = ['story.json', ...files].map((path) => `${source}/${path}`).filter((path) => !keep.has(path))
+    if (retired.length) await bucket.remove(retired)
   }
-  if (req.remove && stored) {
-    const { error: removeError } = await bucket.remove([objectPath])
-    if (removeError) console.error('pack picture remove failed', removeError)
-  }
-  if (changed) await writePackJson(ctx.db, ctx.userId, current.id, story)
   await ctx.admin.from('ai_usage').insert({ owner_id: ctx.userId, kind: 'mcp-edit', input_tokens: safe?.bytes ?? 0, output_tokens: 0 })
   return {
     storyId: current.id,
-    version: data[0].updated_at,
+    version: updatedAt,
     url: storyUrl(current.id),
     path: req.path,
     ...(req.remove ? { removed: true } : { attachedTo: req.attach ?? null }),

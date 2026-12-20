@@ -360,6 +360,26 @@ async function listen(channel: string, event: string, onMessage: (payload: unkno
 }
 
 describe('companion: create an investigator and broadcast', () => {
+  // SUBSCRIBED confirms the websocket, but on a cold stack the database replication
+  // reader may still be starting. Probe a separate game before the one-shot assertions.
+  beforeAll(async () => {
+    const g = await newGame(alice, [{ name: 'Ready' }])
+    const l = await link(alice, g.gameId)
+    const { data } = await alice.client.from('games').select('channel').eq('id', g.gameId).single()
+    let ready = false
+    const off = await listen(data!.channel, 'points', () => { ready = true })
+    try {
+      for (let i = 0; i < 30 && !ready; i++) {
+        const { error } = await anon.rpc('companion_set_point', {
+          p_token: l.token, p_character: g.ids[0], p_field: 'pv', p_value: 8 + i % 2,
+        })
+        if (error) throw error
+        await new Promise((resolve) => setTimeout(resolve, 400))
+      }
+      if (!ready) throw new Error('Database broadcasts did not become ready')
+    } finally { await off() }
+  })
+
   it('a player creates an investigator that joins the game', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
     const l = await link(alice, g.gameId)

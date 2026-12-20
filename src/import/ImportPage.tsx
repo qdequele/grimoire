@@ -83,6 +83,7 @@ export function ImportPage() {
     const total = from?.total ?? files.length
     const importTitle = from?.title ?? title
     const importLang = from?.lang ?? lang
+    const startId = from?.importId ?? crypto.randomUUID()
     let importId = from?.importId
     let storyId = from?.storyId ?? null
     let validationErrors: string[] = []
@@ -93,22 +94,27 @@ export function ImportPage() {
     try {
       if (from) {
         // The server may have saved a batch whose answer never came back: go on from its count.
-        const { data } = await supabase.from('story_imports').select('page_count, story_id').eq('id', from.importId).maybeSingle()
+        const { data, error } = await supabase.from('story_imports').select('page_count, story_id').eq('id', from.importId).maybeSingle()
+        if (error) throw error
+        if (!data && from.done > 0) throw new Error(t('Import introuvable.'))
+        if (!data) importId = undefined
         done = resumeFrom(from.done, data?.page_count, total)
         storyId = data?.story_id ?? storyId
         setPhase({ kind: 'running', done, total, storyId })
       }
-      // Upload the pages still to convert, in page order. The function deletes each batch once read.
-      for (const [i, file] of files.slice(done).entries()) {
-        const ext = file.type.split('/')[1] ?? 'png'
-        const path = `${folder}/${String(done + i + 1).padStart(3, '0')}.${ext}`
-        const { error } = await supabase.storage.from('import-pages').upload(path, file, { contentType: file.type })
-        if (error) throw error
-        paths.push(path)
-      }
-      for (const batch of importBatches(paths, done, PAGES_PER_CALL)) {
+      // Only upload the batch about to be consumed. A closed tab cannot strand the rest.
+      const remaining = files.slice(done).map((file, i) =>
+        `${folder}/${String(done + i + 1).padStart(3, '0')}.${file.type.split('/')[1] ?? 'png'}`)
+      for (const batch of importBatches(remaining, done, PAGES_PER_CALL)) {
+        paths.length = 0
+        for (const [i, path] of batch.pagePaths.entries()) {
+          const file = files[batch.firstPage - 1 + i]
+          const { error } = await supabase.storage.from('import-pages').upload(path, file, { contentType: file.type })
+          if (error) throw error
+          paths.push(path)
+        }
         const { data, error } = await supabase.functions.invoke<ImportResponse>('import-story', {
-          body: { importId, pagePaths: batch.pagePaths, firstPage: batch.firstPage, totalPages: total, lang: importLang, title: importTitle || undefined },
+          body: { importId, startId: importId ? undefined : startId, pagePaths: batch.pagePaths, firstPage: batch.firstPage, totalPages: total, lang: importLang, title: importTitle || undefined },
         })
         if (error) throw error
         importId = data!.importId
@@ -123,8 +129,8 @@ export function ImportPage() {
     } catch (e) {
       // Pages not reached yet are still in storage: remove them, book pages are never kept.
       if (paths.length) await supabase.storage.from('import-pages').remove(paths)
-      // Some pages are converted: the next run continues this import (same story, nothing counted twice).
-      if (importId && done > 0) setResume({ importId, done, total, storyId, title: importTitle, lang: importLang })
+      // Keep the client-generated id even if the very first response went missing.
+      setResume({ importId: startId, done, total, storyId, title: importTitle, lang: importLang })
       setPhase({ kind: 'error', message: await functionErrorMessage(e, 'Import impossible.'), storyId })
     } finally {
       qc.invalidateQueries({ queryKey: ['imports'] })
@@ -286,7 +292,7 @@ export function ImportPage() {
           <AlertTitle>{t("L'import s'est arrêté")}</AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <span>{t(phase.message)}</span>
-            {resume && (
+            {resume && resume.done > 0 && (
               <span>
                 {t.n(
                   resume.done,

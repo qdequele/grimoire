@@ -470,7 +470,7 @@ async function map(apiKey: string, deadline: number, admin: Admin, userId: strin
  */
 async function attachSceneMap(admin: Admin, userId: string, storyId: string, fresh: unknown, sceneId: string, handoutIds: string[]) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { data: stored, error } = await admin.from('stories').select('content, updated_at').eq('id', storyId).eq('owner_id', userId).maybeSingle()
+    const { data: stored, error } = await admin.from('stories').select('content, updated_at, pack_revision').eq('id', storyId).eq('owner_id', userId).maybeSingle()
     if (error) throw error
     if (!stored) throw new Failure(404, 'not_found', 'Histoire introuvable.')
     const story = withStoredSceneMap(stored.content, fresh, sceneId, handoutIds)
@@ -483,7 +483,7 @@ async function attachSceneMap(admin: Admin, userId: string, storyId: string, fre
       .eq('updated_at', stored.updated_at)
       .select('id')
     if (saveError) throw saveError
-    if (saved.length) return await writePackJson(admin, userId, storyId, story)
+    if (saved.length) return await writePackJson(admin, userId, storyId, story, stored.pack_revision)
   }
   throw new Failure(409, 'conflict', 'L’histoire a changé pendant le dessin du plan. Réessaie.')
 }

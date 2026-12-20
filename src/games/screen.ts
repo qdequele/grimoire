@@ -107,7 +107,7 @@ export interface ScreenStory {
   files: string[]
 }
 
-export const screenStory = (story: { id: string; owner_id: string | null; pack_files: string[]; content: unknown }): ScreenStory => ({
+export const screenStory = (story: { id: string; owner_id: string | null; pack_revision?: string | null; pack_files: string[]; content: unknown }): ScreenStory => ({
   content: story.content as StoryForScreen,
   folder: packFolder(story),
   files: story.pack_files,
@@ -137,6 +137,7 @@ export class ScreenControl {
   private published: ScreenState | null
   private scene: string | undefined
   private listeners = new Set<() => void>()
+  private documentWrites = new Map<string, Promise<void>>()
   private kept = new Set<() => void>()
   private signed = new Map<string, { url: string; until: number }>()
   private running: Promise<void> | null = null
@@ -151,7 +152,10 @@ export class ScreenControl {
   private gameId: string
   private story: ScreenStory
 
-  constructor(gameId: string, story: ScreenStory, saved: ScreenState | null) {
+  private onDocumentError: () => void
+
+  constructor(gameId: string, story: ScreenStory, saved: ScreenState | null, onDocumentError: () => void = () => {}) {
+    this.onDocumentError = onDocumentError
     this.gameId = gameId
     this.story = story
     this.state = saved ?? INITIAL_SCREEN
@@ -227,9 +231,12 @@ export class ScreenControl {
     const a = action.type === 'follow' && action.on && !action.scene ? { ...action, scene: this.ambianceOf(this.scene) } : action
     // What is shown to the table is kept for the players (their Documents), shown again or not.
     if (a.type === 'show') {
-      void keepDocument(this.gameId, a.handout).then(() => {
-        for (const fn of this.kept) fn()
+      const h = a.handout
+      const previous = this.documentWrites.get(h.key) ?? Promise.resolve()
+      const write = previous.then(() => this.archive(h)).finally(() => {
+        if (this.documentWrites.get(h.key) === write) this.documentWrites.delete(h.key)
       })
+      this.documentWrites.set(h.key, write)
     }
     const next = screenReducer(this.state, a)
     if (next === this.state) return
@@ -238,6 +245,24 @@ export class ScreenControl {
     // The keeper acts: if earlier writes failed, the short waits start over.
     this.failures = 0
     this.publish()
+  }
+
+  private async archive(h: ScreenHandout) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await keepDocument(this.gameId, h)
+        for (const fn of this.kept) fn()
+        return
+      } catch (error) {
+        const wait = RETRY_MS[attempt]
+        if (wait === undefined || (error as Error).message === 'too_many_documents') {
+          console.error('Document archive failed', error)
+          this.onDocumentError()
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait))
+      }
+    }
   }
 
   /** A signed URL for a picture (cached until close to expiry). */
@@ -312,7 +337,7 @@ export class ScreenControl {
   private renew() {
     if (this.unsaved || this.needsRenewal()) this.publish(true)
     // The players' kept documents: their pictures' long signatures, before they run out.
-    if (!this.disposed) void renewDocuments(this.gameId)
+    if (!this.disposed) void renewDocuments(this.gameId).catch((error) => console.error('Document renewal failed', error))
   }
 
   /** Called when a document shown has been kept for the players (the dialog lists them). */

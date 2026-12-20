@@ -2,46 +2,39 @@ import { describe, expect, it, vi } from 'vitest'
 
 // CI runs the unit tests without Supabase keys: the real client throws at import.
 vi.mock('@/lib/supabase', () => ({ supabase: {}, supabaseUrl: '', supabaseAnonKey: '' }))
-const { copyMetaId, existingStory, importPack, sceneCount, storyContent } = await import('./api')
+const { copyMetaId, existingStory, importPack, publishPack, sceneCount, storyContent } = await import('./api')
 type PackStore = import('./api').PackStore
-type Row = Awaited<ReturnType<PackStore['insert']>>
+type Row = import('@/lib/supabase').Tables<'stories'>
 
 const meta = { id: 'x', title: 'X', lang: 'fr' }
 
 /** A keeper's stories and Storage folder in memory; uploads fail from the file named `failAt`. */
 function fakeStore(rows: Row[] = [], objects: string[] = [], failAt?: string) {
   const state = { rows: rows.map((r) => ({ ...r })), objects: new Set(objects), storyJson: new Map<string, unknown>() }
-  const row = (id: string) => state.rows.find((r) => r.id === id)!
+  const folder = (r: { id: string; pack_revision?: string | null }) => r.pack_revision ?? r.id
   const store: PackStore = {
-    find: async (owner, metaId) => state.rows.find((r) => r.owner_id === owner && (r.content as { meta: { id: string } }).meta.id === metaId) ?? null,
-    insert: async (owner, content) => {
-      const created: Row = {
-        id: `story-${state.rows.length + 1}`, owner_id: owner, content, pack_files: [], visibility: 'private', copied_from: null,
-        created_at: '', updated_at: '', published_at: null, lang: null, summary: null, title: null,
+    find: async () => state.rows[0] ?? null,
+    read: async (id) => state.rows.find((r) => r.id === id) ?? null,
+    commit: async (target, content, previous) => {
+      const row: Row = {
+        visibility: 'private', copied_from: null, created_at: '', updated_at: '', published_at: null,
+        lang: null, summary: null, title: null, ...previous, ...target, pack_revision: target.pack_revision!, content,
       }
-      state.rows.push(created)
-      return { ...created }
+      state.rows = [row]
+      return row
     },
-    setContent: async (id, content) => ({ ...Object.assign(row(id), { content }) }),
-    setPackFiles: async (id, files) => { row(id).pack_files = files },
-    remove: async (id) => { state.rows = state.rows.filter((r) => r.id !== id) },
-    writeStoryJson: async (r, story) => { state.storyJson.set(r.id, story) },
-    // Same order as the real one: story.json, each file, stale files removed, then the list.
     writePack: async (r, story, files, onProgress) => {
-      state.storyJson.set(r.id, story)
+      state.storyJson.set(folder(r), story)
       onProgress?.(1, files.length + 1)
       for (const [i, f] of files.entries()) {
         if (f.path === failAt) throw new Error(`${f.path} : refused`)
-        state.objects.add(`${r.id}/${f.path}`)
+        state.objects.add(`${folder(r)}/${f.path}`)
         onProgress?.(i + 2, files.length + 1)
       }
-      const kept = files.map((f) => f.path)
-      for (const p of r.pack_files) if (!kept.includes(p)) state.objects.delete(`${r.id}/${p}`)
-      row(r.id).pack_files = kept
     },
     deletePack: async (r) => {
-      state.storyJson.delete(r.id)
-      for (const p of r.pack_files) state.objects.delete(`${r.id}/${p}`)
+      state.storyJson.delete(folder(r))
+      for (const p of r.pack_files) state.objects.delete(`${folder(r)}/${p}`)
     },
   }
   return { store, state }
@@ -93,7 +86,7 @@ describe('importPack', () => {
     expect(replaced).toBe(false)
     expect(row.pack_files).toEqual(['images/a.png'])
     expect(state.rows).toHaveLength(1)
-    expect([...state.objects]).toEqual(['story-1/images/a.png'])
+    expect([...state.objects]).toEqual([`${row.pack_revision}/images/a.png`])
   })
 
   it('leaves nothing behind when a new story’s upload fails', async () => {
@@ -105,7 +98,7 @@ describe('importPack', () => {
   })
 
   const saved: Row = {
-    id: 'old', owner_id: 'keeper', content: storyOf('Old'), pack_files: ['images/old.png'], visibility: 'private', copied_from: null,
+    id: 'old', pack_revision: null, owner_id: 'keeper', content: storyOf('Old'), pack_files: ['images/old.png'], visibility: 'private', copied_from: null,
     created_at: '', updated_at: '', published_at: null, lang: null, summary: null, title: null,
   }
 
@@ -115,18 +108,34 @@ describe('importPack', () => {
     expect(replaced).toBe(true)
     expect(row.id).toBe('old')
     expect(state.rows[0]).toMatchObject({ content: storyOf('Edited'), pack_files: ['images/new.png'] })
-    expect([...state.objects]).toEqual(['old/images/new.png'])
+    expect([...state.objects]).toEqual([`${row.pack_revision}/images/new.png`])
   })
 
-  it('keeps the saved story when a re-import’s upload fails, and lists what was uploaded', async () => {
+  it('isolates same-path uploads when a later file fails', async () => {
     const { store, state } = fakeStore([saved], ['old/images/old.png'], 'images/b.png')
-    await expect(importPack(store, 'keeper', storyOf('Edited'), [file('images/a.png'), file('images/b.png')])).rejects.toThrow('images/b.png : refused')
-    // The story is still the one the keeper had, in the database and in its pack.
-    expect(state.rows[0].content).toEqual(storyOf('Old'))
-    expect(state.storyJson.get('old')).toEqual(storyOf('Old'))
-    // Nothing in Storage is unlisted: deleting the story or importing again cleans it up.
-    expect([...state.objects].sort()).toEqual(['old/images/a.png', 'old/images/old.png'])
-    expect(state.rows[0].pack_files.sort()).toEqual(['images/a.png', 'images/old.png'])
+    await expect(importPack(store, 'keeper', storyOf('Edited'), [file('images/old.png'), file('images/b.png')])).rejects.toThrow('refused')
+    expect(state.rows[0]).toEqual(saved)
+    expect([...state.objects]).toEqual(['old/images/old.png'])
+    expect(state.storyJson.size).toBe(0)
+  })
+
+  it('keeps old assets when publication fails and reconciles a lost response', async () => {
+    const { store, state } = fakeStore([saved], ['old/images/old.png'])
+    const commit = store.commit
+    store.commit = async () => { throw new Error('conflict') }
+    await expect(importPack(store, 'keeper', storyOf('New'), [])).rejects.toThrow('conflict')
+    expect([...state.objects]).toEqual(['old/images/old.png'])
+    store.commit = async (...args) => { await commit(...args); throw new Error('offline') }
+    const { row } = await importPack(store, 'keeper', storyOf('New'), [file('images/x.png')])
+    expect([...state.objects]).toEqual([`${row.pack_revision}/images/x.png`])
+  })
+
+  it('does not publish a partial marketplace copy', async () => {
+    const { store, state } = fakeStore()
+    await expect(publishPack(store, 'keeper', storyOf('Copy'), null, ['a'], async () => {
+      throw new Error('copy failed')
+    }, 'marketplace')).rejects.toThrow('copy failed')
+    expect(state.rows).toHaveLength(0)
   })
 })
 

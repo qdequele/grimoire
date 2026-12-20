@@ -6,6 +6,13 @@ import { mimeOf, PACK_FILE_MAX_BYTES, packSceneCount, readPack, splitPacks, unzi
 const sample = readFileSync('stories/the-silent-light/story.json')
 const png = new Uint8Array([137, 80, 78, 71])
 
+it('keeps every staged file inside its revision folder', () => {
+  for (const path of ['../older/file.png', 'images/../../other.png', 'images/./a.png']) {
+    const pack = readPack([{ path: 'story.json', data: sample }, { path, data: png }])
+    expect(pack.files).toEqual([])
+  }
+})
+
 const entry = (path: string, data: Uint8Array | string) => ({ path, data: typeof data === 'string' ? strToU8(data) : data })
 
 describe('readPack', () => {

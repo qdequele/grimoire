@@ -67,7 +67,9 @@ interface ImportRequest {
   importId?: string
   pagePaths: string[]
   /** 1-based position of the first page of this batch in the whole import, for the prompt. */
+  startId?: string
   firstPage: number
+  explicitOffset: boolean
   totalPages: number
   lang: string
   title?: string
@@ -82,10 +84,14 @@ function parseRequest(body: unknown): ImportRequest | string {
   if (typeof b.lang !== 'string' || !LANGS.includes(b.lang)) return `lang must be one of ${LANGS.join(', ')}.`
   if (b.importId !== undefined && typeof b.importId !== 'string') return 'importId must be a string.'
   const firstPage = Number(b.firstPage ?? 1)
+  if (!Number.isSafeInteger(firstPage) || firstPage < 1) return 'Invalid first page.'
+  if (b.startId !== undefined && (typeof b.startId !== 'string' || !/^[0-9a-f-]{36}$/i.test(b.startId))) return 'Invalid start id.'
   const totalPages = Number(b.totalPages ?? b.pagePaths.length)
   return {
     importId: b.importId as string | undefined,
     pagePaths: b.pagePaths as string[],
+    startId: b.startId as string | undefined,
+    explicitOffset: b.firstPage !== undefined,
     firstPage,
     totalPages,
     lang: b.lang,
@@ -172,14 +178,16 @@ Deno.serve(async (req) => {
     } else {
       const { data, error } = await admin
         .from('story_imports')
-        .insert({ owner_id: userId, status: 'running', page_count: 0 })
+        .insert({ id: input.startId, owner_id: userId, status: 'running', page_count: 0 })
         .select('id, draft, story_id, page_count')
         .single()
       if (error) throw error
       importRow = { ...data, draft: data.draft as unknown as ImportDraft | null }
     }
     importId = importRow.id
-    await admin.from('story_imports').update({ status: 'running', error: null }).eq('id', importRow.id)
+    if (input.explicitOffset && input.firstPage !== importRow.page_count + 1)
+      return fail(409, 'offset_changed', 'Read the saved page count before resuming.')
+    input.firstPage = importRow.page_count + 1
 
     // ---- read the pages
     const images: Anthropic.ImageBlockParam[] = []
@@ -207,13 +215,12 @@ Deno.serve(async (req) => {
       return fail(504, 'timeout', TIMEOUT_MESSAGE)
     }
     // Counted before the call, so a batch whose answer can't be used still counts.
-    const { data: usage, error: usageError } = await admin
-      .from('story_import_batches')
-      .insert({ owner_id: userId, import_id: importRow.id, pages: input.pagePaths.length })
-      .select('id')
-      .single()
+    const { data: claim, error: usageError } = await admin.rpc('claim_import_batch', {
+      p_owner: userId, p_import: importRow.id, p_offset: importRow.page_count, p_pages: input.pagePaths.length,
+    })
     if (usageError) throw usageError
-    batchId = usage.id
+    if (!claim) return fail(409, 'offset_changed', 'Batch already running or saved.')
+    batchId = claim
 
     const accumulated = importRow.draft ?? emptyDraft()
     const last = input.firstPage + input.pagePaths.length - 1
@@ -269,9 +276,12 @@ Deno.serve(async (req) => {
       ? undefined
       : `${slugify(input.title || draft.title)}-${importRow.id.slice(0, 6)}`
     let storyId = importRow.story_id
+    let revision: string | null = null
     let existingMetaId: string | undefined
     if (storyId) {
-      const { data } = await admin.from('stories').select('content').eq('id', storyId).single()
+      const { data, error } = await admin.from('stories').select('content, pack_revision').eq('id', storyId).eq('owner_id', userId).single()
+      if (error) throw error
+      revision = data.pack_revision
       existingMetaId = (data?.content as { meta?: { id?: string } } | undefined)?.meta?.id
     }
     const story = draftToStory(draft, { id: existingMetaId ?? storyMetaId ?? 'imported-story', lang: input.lang })
@@ -281,43 +291,26 @@ Deno.serve(async (req) => {
       ? []
       : (validateStory.errors ?? []).slice(0, 50).map((e) => `${e.instancePath || '/'} ${e.message ?? ''}`.trim())
 
-    if (storyId) {
-      const { error } = await admin.from('stories').update({ content: story as Json }).eq('id', storyId).eq('owner_id', userId)
-      if (error) throw error
-    } else if ((story.acts as unknown[] | undefined)?.length) {
-      const { data, error } = await admin
-        .from('stories')
-        .insert({ owner_id: userId, visibility: 'private', content: story as Json })
-        .select('id')
-        .single()
-      if (error) throw error
-      storyId = data.id
-    }
+    const { data: savedId, error: checkpointError } = await admin.rpc('finish_import_batch', {
+      p_owner: userId, p_import: importRow.id, p_batch: batchId, p_offset: importRow.page_count,
+      p_content: story as Json, p_draft: draft as unknown as Json,
+      p_input: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0),
+      p_output: message.usage.output_tokens,
+    })
+    if (checkpointError) throw checkpointError
+    storyId = savedId
+    batchId = undefined
 
     // Every story also lives as a pack in Storage (story-packs/<owner>/<story>/story.json).
     if (storyId) {
       const { error } = await admin.storage
         .from('story-packs')
-        .upload(`${userId}/${storyId}/story.json`, new Blob([JSON.stringify(story, null, 2) + '\n'], { type: 'application/json' }), {
+        .upload(`${userId}/${storyId}${revision ? '/' + revision : ''}/story.json`, new Blob([JSON.stringify(story, null, 2) + '\n'], { type: 'application/json' }), {
           upsert: true,
           contentType: 'application/json',
         })
       if (error) console.error('story pack write failed', error)
     }
-
-    await admin.from('story_import_batches').update({ saved: true }).eq('id', batchId)
-    await admin
-      .from('story_imports')
-      .update({
-        status: 'succeeded',
-        draft: draft as unknown as Json,
-        story_id: storyId,
-        page_count: importRow.page_count + input.pagePaths.length,
-        input_tokens: message.usage.input_tokens + (message.usage.cache_read_input_tokens ?? 0),
-        output_tokens: message.usage.output_tokens,
-        finished_at: new Date().toISOString(),
-      })
-      .eq('id', importRow.id)
 
     return json({ importId: importRow.id, storyId, story, validationErrors })
   } catch (e) {
@@ -339,10 +332,11 @@ Deno.serve(async (req) => {
     return fail(500, 'internal', 'Import failed.')
   } finally {
     clearTimeout(timer)
+    if (batchId) await admin.from('story_import_batches').update({ active: false }).eq('id', batchId)
     await removePages()
   }
 })
 
 async function markFailed(admin: SupabaseClient<Database>, id: string, error: string) {
-  await admin.from('story_imports').update({ status: 'failed', error, finished_at: new Date().toISOString() }).eq('id', id)
+  await admin.from('story_imports').update({ status: 'failed', error, finished_at: new Date().toISOString() }).eq('id', id).eq('status', 'running')
 }

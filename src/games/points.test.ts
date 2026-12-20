@@ -44,18 +44,16 @@ describe('keeperPatch (keeper values to game_points)', () => {
   const now = { ...pts(4, 54), checks: ['spot-hidden'] }
 
   it('sends only the fields the keeper changed, so a phone change to another field stays', () => {
-    expect(keeperPatch(now, { ...pts(10, 54), checks: ['spot-hidden'] }, true)).toEqual({ pv: 4 })
-    expect(keeperPatch(now, { ...pts(10, 54), checks: [] }, true)).toEqual({ pv: 4, checks: ['spot-hidden'] })
-    expect(keeperPatch(now, { ...pts(4, 54), checks: [] }, true)).toEqual({ checks: ['spot-hidden'] })
+    expect(keeperPatch(now, { ...pts(10, 54), checks: ['spot-hidden'] })).toEqual({ pv: 4 })
+    expect(keeperPatch(now, { ...pts(10, 54), checks: [] })).toEqual({ pv: 4, checks: ['spot-hidden'] })
+    expect(keeperPatch(now, { ...pts(4, 54), checks: [] })).toEqual({ checks: ['spot-hidden'] })
   })
 
   it('sends nothing when nothing changed', () => {
-    expect(keeperPatch(now, { ...pts(4, 54), checks: ['spot-hidden'] }, true)).toBeNull()
-    expect(keeperPatch(now, { ...pts(4, 54), checks: ['spot-hidden'] }, false)).toBeNull()
+    expect(keeperPatch(now, { ...pts(4, 54), checks: ['spot-hidden'] })).toBeNull()
   })
 
-  it('sends the whole row when the table has none yet', () => {
-    expect(keeperPatch(now, { ...pts(10, 54), checks: ['spot-hidden'] }, false)).toEqual({ ...pts(4, 54), checks: ['spot-hidden'] })
-    expect(keeperPatch(now, undefined, true)).toEqual({ ...pts(4, 54), checks: ['spot-hidden'] })
+  it('sends the whole row when there is no baseline', () => {
+    expect(keeperPatch(now, undefined)).toEqual({ ...pts(4, 54), checks: ['spot-hidden'] })
   })
 })
