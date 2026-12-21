@@ -30,6 +30,7 @@ export function StoryPage() {
   const deleteStory = useDeleteStory()
   const [party, setParty] = useState<string[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [opening, setOpening] = useState(false)
   const [downloading, setDownloading] = useState(false)
 
   if (error) {
@@ -60,6 +61,17 @@ export function StoryPage() {
     navigate(`/stories/${copied.id}`)
   }
 
+  async function edit() {
+    setOpening(true)
+    try {
+      const { workshop } = await import('@/writing/api')
+      const draft = await workshop('edit', { story: story!.id })
+      navigate('/write/' + draft.id)
+    } catch {
+      toast.error(t('Impossible de charger le dossier.'))
+    } finally { setOpening(false) }
+  }
+
   async function download() {
     setDownloading(true)
     try {
@@ -77,9 +89,14 @@ export function StoryPage() {
   }
 
   async function remove() {
-    await deleteStory.mutateAsync(story!)
-    toast.success(t('Histoire supprimée.'))
-    navigate('/stories/mine')
+    try {
+      const complete = await deleteStory.mutateAsync(story!)
+      if (complete) toast.success(t('Histoire supprimée.'))
+      else toast.warning(t("Histoire supprimée. Certains fichiers privés restent à nettoyer."))
+      navigate('/stories/mine')
+    } catch {
+      toast.error(t("Suppression non confirmée. Recharge l’histoire avant de réessayer."))
+    }
   }
 
   return (
@@ -128,6 +145,7 @@ export function StoryPage() {
       </div>
 
       <aside className="flex flex-col gap-4">
+        {mine && <Button variant="outline" disabled={opening} onClick={edit}>{t('Atelier d’écriture')}</Button>}
         {acts[0]?.scenes[0]?.id && (
           <LinkButton variant="outline" to={`/first-game?story=${story.id}`}>
             {t('Préparer cette histoire')}
@@ -192,6 +210,9 @@ export function StoryPage() {
             {confirmDelete ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm">{t('Supprimer définitivement cette histoire, ses parties et ses préparations privées ?')}</p>
+                <p className="text-sm text-muted-foreground">
+                  {t("Le brouillon, les versions et les séances associées seront aussi supprimés. Les copies hors ligne et les publications communautaires restent séparées.")}
+                </p>
                 <div className="flex gap-2">
                   <Button variant="destructive" onClick={remove} disabled={deleteStory.isPending}>{t('Supprimer')}</Button>
                   <Button variant="ghost" onClick={() => setConfirmDelete(false)}>{t('Annuler')}</Button>

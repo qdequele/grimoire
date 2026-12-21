@@ -95,6 +95,10 @@ const router = createBrowserRouter([
         { path: '/dev/items/compare', lazy: () => import('@/items/ItemsCompare').then((m) => ({ Component: m.ItemsCompare })) },
       ]
     : []),
+  { path: '/recap/:token', HydrateFallback: PageLoading, lazy: () => import('@/campaigns/ReviewPage').then((m) => ({ Component: m.RecapPage })) },
+  { path: '/meet/:token', HydrateFallback: PageLoading, lazy: () => import('@/campaigns/Meetings').then((m) => ({ Component: m.MeetingPage })) },
+  { path: '/watch/:display', HydrateFallback: PageLoading, lazy: () => import('@/sessions/WatchPage').then((m) => ({ Component: m.WatchPage })) },
+  { path: '/join/:code', HydrateFallback: PageLoading, lazy: () => import('@/sessions/JoinPage').then((m) => ({ Component: m.JoinPage })) },
   // Player companion: public pages opened from a table link (no account).
   {
     path: '/t/:token',
@@ -120,6 +124,12 @@ const router = createBrowserRouter([
     HydrateFallback: PageLoading,
     children: [
       { index: true, element: <HomePage /> },
+      { path: 'community', lazy: () => import('@/community/CommunityPage').then((m) => ({ Component: m.CommunityPage })) },
+      { path: 'campaigns/:id?', lazy: () => import('@/campaigns/CampaignPage').then((m) => ({ Component: m.CampaignPage })) },
+      { path: 'evening/:id', lazy: () => import('@/campaigns/ReviewPage').then((m) => ({ Component: m.ReviewPage })) },
+      { path: 'kit/:id', lazy: () => import('@/field/KitPage').then((m) => ({ Component: m.KitPage })) },
+      { path: 'write', lazy: () => import('@/writing/DeskPage').then((m) => ({ Component: m.DeskPage })) },
+      { path: 'write/:id', lazy: () => import('@/writing/EditorPage').then((m) => ({ Component: m.EditorPage })) },
       { path: 'first-game', lazy: () => import('@/preparation/FirstGamePage').then((m) => ({ Component: m.FirstGamePage })) },
       { path: 'prepare/:id', lazy: () => import('@/preparation/PreparationPage').then((m) => ({ Component: m.PreparationPage })) },
       {

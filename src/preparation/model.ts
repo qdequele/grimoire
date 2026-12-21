@@ -17,6 +17,7 @@ export const draftSchema = z.object({
   checked: z.array(z.string()),
   notes: z.record(z.string(), z.string()),
   storyUpdatedAt: z.string(),
+  roles: z.record(z.string(), z.string()).optional(),
 }).refine((value) => value.settings.players === value.party.length)
 
 export type Settings = z.infer<typeof settingsSchema>

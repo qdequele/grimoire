@@ -5,7 +5,7 @@ import { supabase, type Tables } from '@/lib/supabase'
 import type { LegacyState } from '@/play/host'
 import type { StoryContent } from '@/stories/api'
 
-/** Saved game state: ids only, never story text (STORY_FORMAT §9), so stories can be edited between sessions. */
+/** Saved game state uses ids only (STORY_FORMAT section 9). The pack is pinned separately. */
 export interface GameState {
   scene: string
   done: string[]
@@ -37,13 +37,8 @@ export function useMyGames() {
     queryKey: gameKeys.mine(userId),
     enabled: !!userId,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('games')
-        .select(SELECT)
-        .is('finished_at', null)
-        .order('updated_at', { ascending: false })
-      if (error) throw error
-      return data.map(asGame)
+      const { data } = await supabase.rpc('active_games').throwOnError()
+      return data
     },
   })
 }
@@ -53,9 +48,12 @@ export function useGame(id: string | undefined) {
     queryKey: gameKeys.one(id ?? ''),
     enabled: !!id,
     queryFn: async () => {
-      const { data, error } = await supabase.from('games').select(SELECT).eq('id', id!).single()
-      if (error) throw error
-      return asGame(data)
+      const [row, edition] = await Promise.all([
+        supabase.from('games').select(SELECT).eq('id', id!).single().throwOnError(),
+        supabase.rpc('game_edition', { p_game: id! }).throwOnError(),
+      ])
+      const game = asGame(row.data)
+      return edition.data ? { ...game, story: edition.data as unknown as GameRow['story'] } : game
     },
   })
 }

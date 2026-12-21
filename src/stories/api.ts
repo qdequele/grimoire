@@ -3,7 +3,7 @@ import { useAuth } from '@/auth/auth'
 import type { Json } from '@/lib/database.types'
 import { supabase, type Tables } from '@/lib/supabase'
 import type { PackFile } from './pack'
-import { type PackRow, copyPackFiles, deletePack, writePack, writeStoryJson } from './packStorage'
+import { type PackRow, copyPackFiles, deletePack, removeStory, writePack, writeStoryJson } from './packStorage'
 
 /** The parts of story.json the UI reads directly. The full shape is spec/story.schema.json. */
 export interface StoryContent {
@@ -132,12 +132,11 @@ export function useCopyStory() {
 export function useDeleteStory() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (story: StoryRow) => {
-      const { error } = await supabase.from('stories').delete().eq('id', story.id)
-      if (error) throw error
-      await deletePack(story)
+    mutationFn: (story: StoryRow) => removeStory(story),
+    onSuccess: () => {
+      for (const queryKey of [storyKeys.all, ['games'], ['keeper_preparations'], ['manuscripts']])
+        void qc.invalidateQueries({ queryKey })
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: storyKeys.all }),
   })
 }
 

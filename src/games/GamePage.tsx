@@ -14,6 +14,7 @@ import { engineGlobals, freshState, toLegacyCharacter, withAccountProgress } fro
 import type { EngineApi, LegacyState, NotebookEntry } from '@/play/host'
 import { sample } from '@/play/narrator'
 import { gameKeys, useGame, type GameRow, type GameState } from './api'
+import { GameSession } from '@/sessions/GameSession'
 import { GameGuide } from './GameGuide'
 import { TableLinksDialog, type TableMember } from './TableLinksDialog'
 import { ScreenControl, screenStory } from './screen'
@@ -110,6 +111,7 @@ export function GamePage() {
   const game = useGame(id)
   const characters = useCharacters()
   const [ready, setReady] = useState(false)
+  const [sessionOpen, setSessionOpen] = useState(false)
   const [tableOpen, setTableOpen] = useState(false)
   const [members, setMembers] = useState<TableMember[]>([])
   const [screenOpen, setScreenOpen] = useState(false)
@@ -656,7 +658,10 @@ export function GamePage() {
         <GameGuide frame={gameDocument} control={screen} gameId={id} content={start.game.story.content}
           party={members} items={storyItems} showSheet={setSheetOf} />
       )}
-      <TableLinksDialog gameId={id} party={members} open={tableOpen} onOpenChange={setTableOpen} />
+      {gameDocument && screen && start?.game.story && (
+        <GameSession frame={gameDocument} control={screen} game={start.game} open={sessionOpen} onOpen={setSessionOpen} />
+      )}
+      <TableLinksDialog openLobby={() => { setTableOpen(false); setSessionOpen(true) }} gameId={id} party={members} open={tableOpen} onOpenChange={setTableOpen} />
       <CharacterSheetDialog characterId={sheetOf} storyItems={storyItems} onOpenChange={(open) => !open && setSheetOf(null)} />
       <CharacterItemsDialog member={members.find((m) => m.id === itemsOf) ?? null} storyItems={storyItems} onOpenChange={(open) => !open && setItemsOf(null)} />
       <GiveStoryItemDialog item={storyItems.find((x) => x.itemId === giving) ?? null} party={members} onOpenChange={(open) => !open && setGiving(null)} />

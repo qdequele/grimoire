@@ -24,7 +24,7 @@ export const TERMS: Bilingual = {
         title: 'Ton contenu',
         blocks: [
           'Ce que tu crées ou importes reste à toi. Tu accordes à Grimoire le droit de le stocker, de le traiter et de l’afficher dans le seul but de te fournir le service.',
-          'N’importe que ce que tu as le droit d’utiliser. Une histoire importée depuis un livre que tu possèdes reste privée : elle n’est visible que par toi et ne peut pas être publiée dans la bibliothèque commune, qui est choisie par l’éditeur de Grimoire.',
+          'N’importe que ce que tu as le droit d’utiliser. Une histoire importée reste privée et ne peut pas être publiée dans le catalogue. La sélection de Grimoire reste distincte des enquêtes originales proposées par la communauté.',
         ],
       },
       {
@@ -97,7 +97,7 @@ export const TERMS: Bilingual = {
         title: 'Your content',
         blocks: [
           'What you create or import remains yours. You grant Grimoire the right to store, process and display it for the sole purpose of providing the service to you.',
-          'Only import what you have the right to use. A story imported from a book you own stays private: only you can see it, and it cannot be published in the shared library, which is curated by Grimoire’s publisher.',
+          'Only import what you have the right to use. An imported story stays private and cannot be published in the catalog. Grimoire’s editorial selection is separate from original investigations submitted by the community.',
         ],
       },
       {

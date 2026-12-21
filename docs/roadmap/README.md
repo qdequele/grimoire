@@ -14,7 +14,7 @@ Each release has a playable outcome. The work packages inside each plan are in d
 | [4 · Wherever you play](04-wherever-you-play.md) | Follow the same evidence, map and atmosphere online, in person or in a mixed group | R2 audience permissions and session events, R3 references and revisions | 6–9 weeks |
 | [5 · The stories continue](05-the-stories-continue.md) | Return to a campaign and share original work responsibly | R2 checkpoints, R3 publishing snapshots and R4 revealed evidence | 6–10 weeks |
 
-The release plans are proposals. Checkboxes in R1 distinguish implementation from field validation. The other plans describe future changes. Existing building blocks include the marketplace, private packs and AI imports, story creator, pre-generated characters, live game host, player companion, maps, ambient screen and remote table. Preserve those paths while introducing each new one.
+The [implementation record and rollout guide](02-05-delivery.md) covers the four releases after the first game. Each chapter below retains the original acceptance criteria. The local browser and database checks exercise the new flows alongside the existing companion, ambient display and remote table. Human pilots, provider enablement and public release decisions remain open.
 
 ## Product choices
 
@@ -26,7 +26,7 @@ The release plans are proposals. Checkboxes in R1 distinguish implementation fro
 
 ## One investigation to test across releases
 
-Use the ticket from [The last train](../../src/preparation/Rehearsal.tsx) as a recurring acceptance example. For R2 onward create an original test pack with the same premise. Give it a locked ticket office, a witness, a signal box and a secret destination. Use fresh test accounts and keep practice state isolated. Each row describes the first working demonstration to build in that release and what can wait if time is short.
+The ticket from [The last train](../../src/preparation/Rehearsal.tsx) returns in an [editable mystery](../../src/writing/lastTrain.ts) with a locked ticket office, a witness, a signal box and a secret destination. Use fresh test accounts and keep practice state isolated. Each row describes the first working demonstration and what can follow it.
 
 | Release | Demonstrate with the group | Keep for the next release | Can follow the first demo |
 | --- | --- | --- | --- |

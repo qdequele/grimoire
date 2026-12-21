@@ -4,6 +4,10 @@
 
 **Outcome.** Friends can sit down, claim their investigators, establish boundaries and play with short glances at their phones. A dropped connection never forces a restart. Start with a prepared or manually created game. The existing remote desktop table must keep working.
 
+## Release record
+
+Use **Session** from a running game. Device approval, paper seats, private deliveries, roll requests, pacing and checkpoints are implemented. A fresh evening keeps shared evidence and paper assignments. Returning phone users confirm their seats again. Measure actual join and reconnect times in the [table pilot](02-05-delivery.md#pilot-record).
+
 ## 2A · Lobby and audience permissions (week 1–2)
 
 - Extend `src/games/TableLinksDialog.tsx`, `src/companion/PickPage.tsx` and the existing companion RPCs. Let the Keeper display a reusable lobby QR code, copy a text invitation for chat, approve seats, assign an investigator or mark a seat as paper-only. Show ready, connecting and disconnected states. The QR admits someone to the lobby. Claiming a private seat needs Keeper approval or a one-use invitation.

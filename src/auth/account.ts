@@ -2,6 +2,7 @@ import { isAuthRetryableFetchError, type AuthChangeEvent } from '@supabase/supab
 import type { QueryClient } from '@tanstack/react-query'
 import { KEEPER_DRAFT_KEY } from '@/characters/wizard/host'
 import { forgetNext } from './oauth'
+import { forgetRecovery } from '@/writing/recovery'
 
 // Signing out doesn't reload the page, and several keepers may share one browser. What the app
 // keeps for the signed-in keeper outside the session (the query cache, the unfinished investigator
@@ -37,6 +38,10 @@ export function followAccount(userId: string | null, queryClient: QueryClient): 
   if (known === userId) return
   if (known !== null) {
     // Not clear(): pages already on screen (the login page's Google button) keep their queries, emptied and refetched.
+    if (typeof indexedDB !== 'undefined') {
+      try { indexedDB.deleteDatabase('grimoire-field-' + known) } catch { /* Storage unavailable */ }
+    }
+    forgetRecovery(known)
     void queryClient.resetQueries()
     forgetNext()
   }

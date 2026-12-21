@@ -1,0 +1,64 @@
+.evidence-paper {
+  font:
+    1.075rem/1.6 Georgia,
+    'Times New Roman',
+    serif;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid #8e764f;
+  background: #f0e5c9;
+  color: #271f15;
+  overflow-wrap: anywhere;
+}
+.evidence-paper > :first-child {
+  font:
+    bold 1.38em/1.15 Georgia,
+    'Times New Roman',
+    serif;
+  margin: 0 0 1rem;
+}
+.evidence-paper > p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.evidence-paper[data-template='news'] > :first-child {
+  border-block: 4px double currentColor;
+  text-align: center;
+  font-size: 1.6em;
+  padding-block: 0.4em;
+}
+.evidence-paper[data-template='letter'] {
+  outline: 1px solid #b49a6c;
+  outline-offset: -7px;
+  background: #f5ebd3;
+}
+.evidence-paper[data-template='letter'] > :first-child {
+  font-weight: normal;
+  font-style: italic;
+}
+.evidence-paper:is([data-template='telegram'], [data-template='report']) {
+  font:
+    1rem/1.55 'Courier New',
+    monospace;
+}
+.evidence-paper[data-template='telegram'] > :first-child {
+  border-bottom: 2px dashed currentColor;
+  font:
+    bold 1.25em/1.15 'Courier New',
+    monospace;
+  letter-spacing: 0.12em;
+  padding-bottom: 0.65em;
+}
+.evidence-paper[data-template='report'] {
+  background: #ecebdf;
+  border-top: 5px solid #612a23;
+}
+.evidence-paper[data-template='report'] > :first-child {
+  color: #612a23;
+}
+@media print {
+  .evidence-paper {
+    padding: 1.4cm;
+    color: #111;
+    background: white;
+  }
+}

@@ -26,6 +26,8 @@ export interface CharacterData {
    * record (improved skills, checked skills, history, current SAN, characteristics typed in play).
    */
   progress?: Record<string, unknown>
+  /** Keeper-approved changes that remain active between investigations. */
+  continuity?: LastingChange[]
 }
 
 /**
@@ -103,4 +105,26 @@ export function progressSummary(c: CharacterData): ProgressSummary {
     gamesPlayed: history.filter((h) => /^A joué/.test(h.text)).length,
     history,
   }
+}
+
+export interface LastingChange {
+  id: string
+  kind: 'wound' | 'possession' | 'bond'
+  label: string
+}
+
+export function lastingChanges(data?: CharacterData) {
+  return Array.isArray(data?.continuity) ? data.continuity.filter((row) =>
+    typeof row?.label === 'string' && typeof row.id === 'string' && ['wound', 'possession', 'bond'].includes(row.kind)) : []
+}
+
+// The engine stores improvements by the original French label, including specialties.
+// Keep sheet ids stable even if the Keeper and the phone use different languages.
+export function currentSkills(base: Record<string, number> = {}, improved: Record<string, number> = {}) {
+  const values = new Map(Object.entries(base))
+  const ids = new Map([...values.keys()].map(id => [skillKeyLabel(id), id]))
+  for (const [label, value] of Object.entries(improved)) {
+    if (Number.isInteger(value) && value >= 0 && value <= 99) values.set(ids.get(label) ?? label, value)
+  }
+  return Object.fromEntries(values)
 }

@@ -4,6 +4,10 @@
 
 **Outcome.** A Keeper can enter an idea, write a nonlinear mystery, check whether it can be solved, rehearse and run it. A manuscript can remain entirely private. Core authoring can start once R1's preview works. Live discovery tracking uses R2 checkpoints.
 
+## Release record
+
+Use **Writing desk** to start a blank manuscript or open a private copy. Follow the [station walkthrough](02-05-delivery.md#one-story-across-four-releases) to rehearse a failure, try both endings, print a handout and launch a pinned version. The authoring pilot and editorial assessment remain open.
+
 ## 3A · One editable manuscript (week 1–3)
 
 1. Add a private draft and immutable revision records for an owner. Capture source and rights provenance separately from editable content. Start from a blank outline, a copy of a permitted library story, an existing private import or the creator's output. Preserve provenance across copies and exports. Keep imports private by default and ineligible for community publication.

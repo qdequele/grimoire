@@ -93,6 +93,7 @@ export function MarketplacePage() {
   const { data, isPending, error } = useMarketplaceStories()
   return (
     <section className="flex flex-col gap-6">
+      <Link className="font-heading text-2xl text-gold underline underline-offset-4" to="/community">{t("La prochaine enquête")} →</Link>
       <p className="text-muted-foreground">{t("Des histoires prêtes à jouer, choisies par l'équipe Grimoire. Choisis-en une pour lancer une partie.")}</p>
       <StoryGrid
         stories={data}
@@ -116,6 +117,9 @@ export function MyStoriesPage() {
   const { data, isPending, error } = useMyStories()
   return (
     <section className="flex flex-col gap-6">
+      <div>
+        <Link className="font-heading text-2xl text-gold underline underline-offset-4" to="/write">{t('Atelier d’écriture')} →</Link>
+      </div>
       <StoryGrid
         stories={data}
         isPending={isPending}

@@ -96,7 +96,8 @@ function MemberRow({ gameId, member, link }: { gameId: string; member: TableMemb
  * "Players at the table": the table link (anyone can join and create an investigator) and one
  * personal link per investigator. Opened from the game screen's toolbar, above the engine iframe.
  */
-export function TableLinksDialog({ gameId, party, open, onOpenChange }: {
+export function TableLinksDialog({ gameId, party, open, onOpenChange, openLobby }: {
+  openLobby?: () => void
   gameId: string
   party: TableMember[]
   open: boolean
@@ -125,6 +126,9 @@ export function TableLinksDialog({ gameId, party, open, onOpenChange }: {
             <X />
           </DialogClose>
         </header>
+        {openLobby && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={openLobby}>
+          {t('Séance')} · {t('Places')} · {t('Jets')} · {t('Messages')}
+        </Button>}
 
         <section className="flex flex-col gap-3">
           <h3 className="eyebrow">{t('Lien de la table')}</h3>

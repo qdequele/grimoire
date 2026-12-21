@@ -13,6 +13,18 @@ A keeper's companion for d100 investigation and horror tabletop games: the story
 | [`spec/sounds.json`](spec/sounds.json) | The shared sound library: ids, localized names, tags. |
 | [`stories/the-silent-light/`](stories/the-silent-light/story.json) | An original sample story (CC-BY-4.0). |
 
+## Run a game
+
+On the signed-in home screen, choose **Writing desk → Open my own copy** for
+*The last train*, a short original mystery. Try the clue paths, make a
+playable version and prepare the game. Use **Session** on the game toolbar
+to approve phones, give someone a paper seat or share a separate display.
+After the session, review what the group can read and use **Campaigns and
+sessions** to plan the next evening.
+
+See the [walkthrough and rollout guide](docs/roadmap/02-05-delivery.md)
+for offline play, Discord setup, community moderation and local verification.
+
 ## Roadmap
 
 The [five-release implementation plan](docs/roadmap/README.md) starts with

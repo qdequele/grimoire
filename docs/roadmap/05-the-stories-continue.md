@@ -4,6 +4,10 @@
 
 **Outcome.** A group can finish tonight, remember what it learned, bring changed investigators back next week and find a trustworthy next mystery. Campaign continuity and community publication are independently releasable. Launch the private experience first.
 
+## Release record
+
+Use **Campaigns and sessions** to review evenings, approve a group recap, carry a party forward and schedule another game. Community submissions are [separately gated](02-05-delivery.md#community-publication). The initial public format accepts original text only. Moderation staffing and the 60-day return study remain open.
+
 ## 5A · End an evening (week 1–2)
 
 - Extend R2 checkpoints with a signed-in Keeper review. End session preserves the investigation. Finish investigation closes it and offers a new story or a campaign continuation. Show outstanding requests, unresolved leads, changed investigators and unfinished scenes. Confirm explicitly and make repeated submissions idempotent.
