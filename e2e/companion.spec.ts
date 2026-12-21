@@ -27,6 +27,7 @@ interface Table {
   gameId: string
   /** The table link's URL, as the keeper's dialog shows it. */
   tableUrl: string
+  personalUrl: string
   phone: Page
 }
 
@@ -63,7 +64,7 @@ async function openGame(keeper: Page, gameId: string): Promise<FrameLocator> {
  * A keeper with one investigator ("Alpha", HP 13, SAN 60) in a game of the first library story, the
  * table link created from the game screen's "Joueurs à la table" dialog, and a phone (not opened yet).
  */
-async function setUpTable(browser: Browser, baseURL: string | undefined): Promise<Table> {
+async function setUpTable(browser: Browser, baseURL: string | undefined, creation = false): Promise<Table> {
   const keeperContext = await browser.newContext({ baseURL })
   const keeper = await keeperContext.newPage()
   watch(keeper)
@@ -83,20 +84,24 @@ async function setUpTable(browser: Browser, baseURL: string | undefined): Promis
   // The engine's toolbar opens the app's dialog above the iframe
   await game.locator('#qaTable').click()
   const dialog = tableDialog(keeper)
+  if (creation) await dialog.getByRole('checkbox', { name: /Autoriser la création/ }).check()
   await dialog.getByRole('button', { name: 'Créer le lien de la table' }).click()
   const url = dialog.locator('code').first()
   await expect(url).toHaveText(/\/t\/[\w-]+$/)
   const tableUrl = (await url.textContent()) ?? ''
+  await dialog.getByRole('button', { name: 'Créer le lien de Alpha' }).click()
+  const personalCode = dialog.locator('code').filter({ hasNotText: tableUrl })
+  await expect(personalCode).toHaveText(/\/t\/[\w-]+$/)
+  const personalUrl = await personalCode.innerText()
   await dialog.getByRole('button', { name: 'Fermer' }).click()
   await expect(dialog).toBeHidden()
 
-  return { keeperContext, keeper, game, gameId, tableUrl, phone: await openPhone(browser, baseURL) }
+  return { keeperContext, keeper, game, gameId, tableUrl, personalUrl, phone: await openPhone(browser, baseURL) }
 }
 
-/** The phone opens the table link and picks the investigator. */
-async function pick(phone: Page, tableUrl: string, name: string) {
-  await phone.goto(tableUrl)
-  await phone.getByRole('link', { name: new RegExp(name) }).click()
+/** A personal invitation goes directly to one investigator. */
+async function pick(phone: Page, personalUrl: string, name: string) {
+  await phone.goto(personalUrl)
   await expect(phone).toHaveURL(/\/t\/[\w-]+\/c\/[\w-]+$/)
   await expect(phone.getByRole('heading', { name, level: 1 })).toBeVisible()
 }
@@ -108,14 +113,15 @@ async function tap(phone: Page, button: string) {
   await written
 }
 
-test('keeper shows the table link; a player picks an investigator and sees their sheet', async ({ browser, baseURL }) => {
-  const { tableUrl, phone } = await setUpTable(browser, baseURL)
+test('a shared QR never lists investigators, a personal QR opens just the invited sheet', async ({ browser, baseURL }) => {
+  const { tableUrl, personalUrl, phone } = await setUpTable(browser, baseURL)
   expect(tableUrl.startsWith(`${baseURL}/t/`)).toBe(true)
 
   await phone.goto(tableUrl)
-  await expect(phone.getByRole('heading', { name: 'Qui êtes-vous ?' })).toBeVisible()
-  await expect(phone.getByRole('button', { name: 'Créer mon investigateur' })).toBeVisible()
-  await phone.getByRole('link', { name: /Alpha/ }).click()
+  await expect(phone.getByRole('heading', { name: 'Documents' })).toBeVisible()
+  await expect(phone.getByText('Alpha')).toHaveCount(0)
+  await expect(phone.getByRole('button', { name: 'Créer mon investigateur' })).toHaveCount(0)
+  await phone.goto(personalUrl)
   await expect(phone).toHaveURL(/\/t\/[\w-]+\/c\/[\w-]+$/)
   await expect(phone.getByRole('heading', { name: 'Alpha', level: 1 })).toBeVisible()
   await expect(phoneStat(phone, 'PV')).toHaveText('13 / 13')
@@ -123,20 +129,51 @@ test('keeper shows the table link; a player picks an investigator and sees their
   await expect(phone.getByRole('heading', { name: 'Compétences' })).toBeVisible()
   await expect(phone.getByRole('navigation', { name: 'Fiche' }).getByRole('link')).toHaveText(['Fiche', 'Dés', 'Objets', 'Carnet', 'Profil'])
 
-  // This phone remembers its investigator: the table link goes straight to the sheet
+  // A personal QR never grants the same device access from the shared URL.
   await phone.goto(tableUrl)
+  await expect(phone.getByRole('heading', { name: 'Documents' })).toBeVisible()
+  await expect(phone.getByText('Alpha')).toHaveCount(0)
+  await phone.goto(personalUrl)
   await expect(phone.getByRole('heading', { name: 'Alpha', level: 1 })).toBeVisible()
+})
+
+test('assigning a paper seat retires an open personal QR on the phone and in the Keeper dialog', async ({ browser, baseURL }) => {
+  const { keeper, game, tableUrl, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
+  await expect(phone.getByText('En direct avec le gardien')).toBeVisible()
+  await game.getByRole('button', { name: 'Séance', exact: true }).click()
+  const room = keeper.getByRole('dialog')
+  await room.getByRole('button', { name: 'Ouvrir l’accueil' }).click()
+  await room.getByRole('button', { name: 'Sur papier', exact: true }).click()
+  await expect(room.getByRole('button', { name: 'Libérer la place' })).toBeVisible()
+  await expect(phone.getByRole('alert')).toHaveText("Ce lien n'est plus valide. Demande un nouveau code au gardien.", LIVE)
+  await expect(phone.getByRole('heading', { name: 'Alpha' })).toHaveCount(0)
+  await keeper.keyboard.press('Escape')
+
+  await game.locator('#qaTable').click()
+  const links = tableDialog(keeper)
+  await expect(links.getByRole('button', { name: 'Créer le lien de Alpha' })).toBeVisible()
+  await expect(links.getByRole('button', { name: 'Copier le lien de Alpha' })).toHaveCount(0)
+  await expect(links.locator('code')).toHaveText(tableUrl)
+  await links.getByRole('button', { name: 'Créer le lien de Alpha' }).click()
+  await expect(keeper.getByText('Cet investigateur a déjà une place dans la séance.')).toBeVisible()
+  await expect(links.locator('code')).toHaveText(tableUrl)
+
+  await phone.reload()
+  await expect(phone.getByRole('alert')).toContainText("Ce lien n'est plus valide.")
+  await phone.goto(tableUrl)
+  await expect(phone.getByRole('heading', { name: 'Documents' })).toBeVisible()
+  await expect(phone.getByText('Alpha')).toHaveCount(0)
 })
 
 // 1×1 PNG, for a picture the keeper shows to the table.
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 test('on a computer (a table playing online), the player sits at the table: décor, place, live points, shared rolls, kept documents', async ({ browser, baseURL }) => {
-  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL)
+  const { keeper, game, personalUrl, phone } = await setUpTable(browser, baseURL)
   const desk = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL })).newPage()
   watch(desk)
-  await desk.goto(tableUrl)
-  await desk.getByRole('link', { name: /Alpha/ }).click()
+  await desk.goto(personalUrl)
   const table = desk.getByTestId('table')
   await expect(table.getByRole('heading', { name: 'Alpha', level: 2 })).toBeVisible()
 
@@ -150,7 +187,7 @@ test('on a computer (a table playing online), the player sits at the table: déc
   await desk.keyboard.press('Escape')
   const settings = desk.getByRole('dialog', { name: 'Réglages' })
   await expect(settings.getByRole('button', { name: 'Ambiance sonore : non' })).toBeVisible()
-  await expect(settings.getByRole('link', { name: "Changer d'investigateur" })).toBeVisible()
+  await expect(settings.getByRole('link', { name: "Changer d'investigateur" })).toHaveCount(0)
   // It stays open and works: the sound choice is made there
   await settings.getByRole('button', { name: 'Ambiance sonore : non' }).click()
   await expect(settings.getByRole('button', { name: 'Ambiance sonore : oui' })).toBeVisible()
@@ -192,7 +229,7 @@ test('on a computer (a table playing online), the player sits at the table: déc
   // Everyone's rolls: this one, another player's from a phone, and one the keeper makes for the investigator
   const rolls = desk.getByRole('region', { name: 'Jets de la table' }).locator('[data-roll]')
   await expect(rolls).toHaveCount(1, LIVE)
-  await pick(phone, tableUrl, 'Alpha')
+  await pick(phone, personalUrl, 'Alpha')
   await phone.getByRole('navigation', { name: 'Fiche' }).getByRole('link', { name: 'Dés' }).click()
   await phone.getByRole('button', { name: 'Lancer 1D6' }).click()
   await expect(rolls).toHaveCount(2, LIVE)
@@ -226,8 +263,8 @@ test('on a computer (a table playing online), the player sits at the table: déc
 })
 
 test('SAN removed on the game screen shows on the phone, and HP changed on the phone shows on the game screen', async ({ browser, baseURL }) => {
-  const { game, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+  const { game, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
   await expect(phone.getByText('En direct avec le gardien')).toBeVisible()
 
   await unfold(game, 'Alpha')
@@ -254,8 +291,8 @@ test('SAN removed on the game screen shows on the phone, and HP changed on the p
 })
 
 test('a note written on the phone appears on the investigator card of the game screen and on the Investigateurs page', async ({ browser, baseURL }) => {
-  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+  const { keeper, game, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
   await phone.getByRole('navigation', { name: 'Fiche' }).getByRole('link', { name: 'Carnet' }).click()
   await expect(phone.getByText('Carnet vide.')).toBeVisible()
   await phone.getByRole('textbox', { name: 'Écrire une note…' }).fill('First note from the phone')
@@ -295,7 +332,7 @@ test('a note written on the phone appears on the investigator card of the game s
 })
 
 test("a player creates an investigator from the phone; it joins the keeper's game without reload, and is still there after the keeper reloads", async ({ browser, baseURL }) => {
-  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL)
+  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL, true)
   await phone.goto(tableUrl)
   await phone.getByRole('button', { name: 'Créer mon investigateur' }).click()
   await createJournalist(phone, 'Bravo', null, {
@@ -310,22 +347,20 @@ test("a player creates an investigator from the phone; it joins the keeper's gam
 
   await keeper.reload()
   await expect(engine(keeper).locator('#invView .nm')).toHaveText(['Alpha', 'Bravo'])
-  // The keeper can give Bravo a personal link
+  // The new investigator already has a personal grant.
   await engine(keeper).locator('#qaTable').click()
-  await expect(tableDialog(keeper).getByRole('button', { name: 'Créer le lien de Bravo' })).toBeVisible()
+  await expect(tableDialog(keeper).getByRole('button', { name: 'Révoquer le lien de Bravo' })).toBeVisible()
 })
 
 test('revoking the link shows "link no longer valid" on the phone at once; a phone on another link stays live', async ({ browser, baseURL }) => {
-  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+  const { keeper, game, tableUrl, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await phone.goto(tableUrl)
+  await expect(phone.getByRole('heading', { name: 'Documents' })).toBeVisible()
+  await expect(phone.getByText('En direct avec le gardien')).toBeVisible()
 
   // A second phone on Alpha's personal link.
   await game.locator('#qaTable').click()
   const dialog = tableDialog(keeper)
-  await dialog.getByRole('button', { name: 'Créer le lien de Alpha' }).click()
-  const personalCode = dialog.locator('code').filter({ hasNotText: tableUrl })
-  await expect(personalCode).toHaveText(/\/t\/[\w-]+$/)
-  const personalUrl = (await personalCode.textContent()) ?? ''
   const other = await openPhone(browser, baseURL)
   await other.goto(personalUrl)
   await expect(other.getByRole('heading', { name: 'Alpha', level: 1 })).toBeVisible()
@@ -341,7 +376,7 @@ test('revoking the link shows "link no longer valid" on the phone at once; a pho
   await phone.goto(tableUrl)
   await expect(phone.getByRole('alert')).toHaveText("Ce lien n'est plus valide. Demande un nouveau code au gardien.")
 
-  // The personal link moved to the game's new channel: still live both ways.
+  // The personal topic stays live both ways.
   await dialog.getByRole('button', { name: 'Fermer' }).click()
   await expect(other.getByText('En direct avec le gardien')).toBeVisible(LIVE)
   await unfold(game, 'Alpha')
@@ -352,8 +387,8 @@ test('revoking the link shows "link no longer valid" on the phone at once; a pho
 })
 
 test("phone changes made while the keeper's tab is closed are there when the game reopens", async ({ browser, baseURL }) => {
-  const { keeperContext, keeper, gameId, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+  const { keeperContext, keeper, gameId, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
   await keeper.close()
 
   await tap(phone, 'Retirer 1 PV')
@@ -372,9 +407,9 @@ test("phone changes made while the keeper's tab is closed are there when the gam
   await expect(game.locator('#jList li').filter({ hasText: 'Alpha : SAN 60 → 59' })).toHaveCount(1)
 })
 
-test('broadcasts are hints: forged ones change nothing on the game screen, and phones clamp what they show', async ({ browser, baseURL }) => {
-  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+test('broadcasts are hints: forged ones change nothing on the game screen, or on phones', async ({ browser, baseURL }) => {
+  const { keeper, game, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
   await expect(phone.getByText('En direct avec le gardien')).toBeVisible()
   await unfold(game, 'Alpha')
   // The tap, and the refetch after it (it would overwrite what the forged broadcast shows).
@@ -384,10 +419,11 @@ test('broadcasts are hints: forged ones change nothing on the game screen, and p
   await expect(engineStat(game, 'Alpha', 'pv')).toHaveText('12/13', LIVE)
   await expect(phoneStat(phone, 'PV')).toHaveText('12 / 13')
 
-  // Anyone holding a link learns the channel from companion_open and can send on it.
+  // A guest may send broadcasts on their own grant topic.
+  const reread = phone.waitForResponse((r) => r.url().includes('/rest/v1/rpc/companion_open') && r.ok())
   const forger = await (await browser.newContext({ baseURL })).newPage()
   await forger.goto('/login')
-  const token = tableUrl.split('/t/')[1]
+  const token = personalUrl.split('/t/')[1]
   await forger.evaluate(async (token) => {
     // The app's own client, as the dev server serves it.
     interface Channel {
@@ -410,9 +446,10 @@ test('broadcasts are hints: forged ones change nothing on the game screen, and p
     ;(window as unknown as { forged: Channel }).forged = ch
   }, token)
 
-  // The phone shows the forged values within the server's bounds (HP at most the sheet's 13)…
-  await expect(phoneStat(phone, 'PV')).toHaveText('13 / 13', LIVE)
-  await expect(phoneStat(phone, 'SAN')).toHaveText('0', LIVE)
+  // The guest refetches only authoritative data.
+  await reread
+  await expect(phoneStat(phone, 'PV')).toHaveText('12 / 13', LIVE)
+  await expect(phoneStat(phone, 'SAN')).toHaveText('60', LIVE)
   // (A member hint makes phones refetch, so it goes after the phone checks.)
   await forger.evaluate(async () => {
     const ch = (window as unknown as { forged: { send: (m: object) => Promise<unknown> } }).forged
@@ -432,8 +469,8 @@ test('broadcasts are hints: forged ones change nothing on the game screen, and p
 })
 
 test('a later keeper snapshot cannot undo a missed phone change on reopen', async ({ browser, baseURL }) => {
-  const { keeperContext, keeper, game, gameId, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+  const { keeperContext, keeper, game, gameId, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
   await unfold(game, 'Alpha')
   // Drop the keeper's reads of game_points until the game reopens.
   await keeper.route('**/rest/v1/game_points**', (r) => r.request().method() === 'GET' ? r.abort() : r.continue())
@@ -457,16 +494,16 @@ test('a later keeper snapshot cannot undo a missed phone change on reopen', asyn
 })
 
 test("a keeper change that never reached the live points is written on the next save, and nothing is when they agree", async ({ browser, baseURL }) => {
-  const { keeperContext, keeper, game, gameId, tableUrl, phone } = await setUpTable(browser, baseURL)
+  const { keeperContext, keeper, game, gameId, personalUrl, phone } = await setUpTable(browser, baseURL)
   const pointsWrite = (page: Page) =>
-    page.waitForResponse((r) => r.url().includes('/rest/v1/game_points') && r.request().method() === 'POST' && r.ok())
+    page.waitForResponse((r) => r.url().includes('/rest/v1/rpc/save_keeper_points') && r.request().method() === 'POST' && r.ok())
   await unfold(game, 'Alpha')
   const first = pointsWrite(keeper)
   await card(game, 'Alpha').locator('button[data-k="san"][data-d="-1"]').click()
   await first
 
   // The next change reaches the game's state but not game_points (as when the tab closes first).
-  await keeper.route('**/rest/v1/game_points**', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()))
+  await keeper.route('**/rest/v1/rpc/save_keeper_points**', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()))
   const saved = keeper.waitForResponse((r) => r.url().includes('/rest/v1/rpc/save_game_state') && r.ok())
   await card(game, 'Alpha').locator('button[data-k="san"][data-d="-1"]').click()
   await expect(engineStat(game, 'Alpha', 'san')).toHaveText('58')
@@ -483,14 +520,15 @@ test("a keeper change that never reached the live points is written on the next 
   await expect(engineStat(reopened, 'Alpha', 'san')).toHaveText('58')
   const frame = () => again.frames().find((f) => f.url().includes('play.html'))!
   await frame().evaluate(() => (eval('save') as () => void)())
-  const body = (await repaired).request().postDataJSON() as Array<{ san: number }> | { san: number }
-  expect(Array.isArray(body) ? body[0].san : body.san).toBe(58)
-  await pick(phone, tableUrl, 'Alpha')
+  expect((await repaired).request().postDataJSON()).toMatchObject({
+    p_before: { san: 59 }, p_patch: { san: 58 },
+  })
+  await pick(phone, personalUrl, 'Alpha')
   await expect(phoneStat(phone, 'SAN')).toHaveText('58')
 
   // Database and game agree: a save sends no points.
   let writes = 0
-  again.on('request', (r) => { if (r.url().includes('/rest/v1/game_points') && r.method() === 'POST') writes++ })
+  again.on('request', (r) => { if (r.url().includes('/rest/v1/rpc/save_keeper_points') && r.method() === 'POST') writes++ })
   const stateSaved = again.waitForResponse((r) => r.url().includes('/rest/v1/rpc/save_game_state') && r.ok())
   await frame().evaluate(() => (eval('save') as () => void)())
   await stateSaved
@@ -547,8 +585,8 @@ test('a skill name and a first name holding markup show as text on the game scre
 })
 
 test('a skill explains itself on the phone; rolls made on the phone show on the game screen', async ({ browser, baseURL }) => {
-  const { keeper, tableUrl, phone } = await setUpTable(browser, baseURL)
-  await pick(phone, tableUrl, 'Alpha')
+  const { keeper, personalUrl, phone } = await setUpTable(browser, baseURL)
+  await pick(phone, personalUrl, 'Alpha')
 
   // Tapping a skill: what it is for, its thresholds, then a d100 rolled by the server.
   await phone.getByRole('button', { name: /^Bibliothèque \d+/ }).click()
@@ -603,7 +641,7 @@ test('a skill explains itself on the phone; rolls made on the phone show on the 
 })
 
 test('the keeper gives item cards from the game screen; the phone fires and reloads; both see it live, and the cards stay on the investigator', async ({ browser, baseURL }) => {
-  const { keeper, game, tableUrl, phone } = await setUpTable(browser, baseURL)
+  const { keeper, game, personalUrl, phone } = await setUpTable(browser, baseURL)
   await unfold(game, 'Alpha')
   await expect(card(game, 'Alpha').locator('.itm-n')).toHaveText('0')
 
@@ -626,7 +664,7 @@ test('the keeper gives item cards from the game screen; the phone fires and relo
   await expect(chip('Revolver .38')).toContainText('6/6')
 
   // The phone sees the cards, fires once and reloads from the box.
-  await pick(phone, tableUrl, 'Alpha')
+  await pick(phone, personalUrl, 'Alpha')
   await phone.getByRole('link', { name: 'Objets' }).click()
   await expect(phone.getByRole('article')).toHaveCount(2)
   await phone.getByRole('button', { name: 'Revolver .38', exact: true }).click()

@@ -83,7 +83,7 @@ async function tableLink() {
   if (st.error) throw st.error
   const game = await owner.from('games').insert({ story_id: st.data.id }).select('id').single()
   if (game.error) throw game.error
-  const link = await owner.from('table_links').insert({ game_id: game.data.id }).select('id, token').single()
+  const link = await owner.from('table_links').insert({ game_id: game.data.id, allow_creation: true }).select('id, token').single()
   if (link.error) throw link.error
   return { owner, ownerId: u.user!.id, token: link.data.token, linkId: link.data.id }
 }

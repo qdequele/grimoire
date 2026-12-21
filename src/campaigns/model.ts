@@ -42,6 +42,7 @@ export interface Evening {
 }
 export interface Chapter {
   id: string
+  played: boolean
   story: string
   title: string
   campaign: string | null

@@ -1,13 +1,17 @@
 // story.json → the data constants the legacy engine reads (SCENARIOS entry, BEASTS, NPC_X…).
 // Works for stories converted from the legacy app (exact round trip, see adapter.test.ts) and for
 // any other story pack (sample story, AI imports), filling the gaps the legacy shapes need.
+import type { StoryRoll } from '@/tools/scenarios/stories'
 import { engineAmbience, engineSfx } from './sounds.ts'
 import type {
   LegacyBeast, LegacyChip, LegacyHandout, LegacyItem, LegacyPregen, LegacyRitual, LegacyScenario, LegacyScene, LegacySec, LegacyStep,
 } from './types.ts'
 
 // Loose view of story.json: the engine only needs these fields.
-interface Roll { type: string; options?: string[]; san?: string; dice?: string; label?: string }
+type Roll = StoryRoll
+
+/** Plain data for the Keeper's roll preview. It never enters engine HTML. */
+export interface AuthoredRoll { scene: string; step?: number; roll: StoryRoll }
 interface Step { title: string; branch?: string; text?: string; test?: string; roll?: Roll; success?: string; failure?: string; pushed?: string; extra?: string }
 interface Note { title: string; items: string[] }
 interface Scene {
@@ -45,6 +49,7 @@ export interface StoryForEngine {
 
 /** Everything the engine needs for one story, keyed the way the legacy constants were. */
 export interface EngineData {
+  AUTHORED: AuthoredRoll[]
   SCENARIO: LegacyScenario
   BEASTS: LegacyBeast[]
   NPC_X: Record<string, { n: string; d: string }>
@@ -148,6 +153,13 @@ function optionLabel(type: string, id: string, skillLabel: SkillLabel): string {
   return skillLabel(id)
 }
 
+// The text parser treats these as ordinary checks and would silently
+// discard their rules. Leave the action to the structured Session preview.
+function needsPreview(roll: Roll) {
+  return roll.type !== 'damage' && (roll.type === 'group' || roll.type === 'opposed'
+    || !!roll.bonus || (!!roll.difficulty && roll.difficulty !== 'regular'))
+}
+
 function rollToChip(r: Roll, skillLabel: SkillLabel): LegacyChip {
   if (r.type === 'san') return ['san', r.label ?? 'Santé mentale', r.san ?? '']
   if (r.type === 'damage') return ['dmg', r.label ?? 'Dégâts', r.dice ?? '']
@@ -178,6 +190,7 @@ export function storyToEngine(story: StoryForEngine, skillLabel: SkillLabel): En
   const attacks = (a: Array<{ name: string; skill: number; damage: string }>) =>
     a.map((x) => [x.name, num(x.skill, 0), x.damage] as [string, number, string])
 
+  const AUTHORED: AuthoredRoll[] = []
   const AMB_FOR: Record<string, string[]> = {}
   const SFX_FOR: Record<string, string[]> = {}
   const SCENE_NPC: Record<string, string[]> = {}
@@ -189,8 +202,10 @@ export function storyToEngine(story: StoryForEngine, skillLabel: SkillLabel): En
     if (amb.length) AMB_FOR[id] = amb
     if (sfx.length) SFX_FOR[id] = sfx
     if (s.npcs?.length) SCENE_NPC[id] = s.npcs.map(safeId)
-    const chips = (s.rolls ?? []).map((r) => rollToChip(r, skillLabel))
-    const flow = (s.flow ?? []).map((st): LegacyStep => {
+    for (const roll of s.rolls ?? []) AUTHORED.push({ scene: id, roll })
+    const chips = (s.rolls ?? []).filter((roll) => !needsPreview(roll)).map((r) => rollToChip(r, skillLabel))
+    const flow = (s.flow ?? []).map((st, step): LegacyStep => {
+      if (st.roll) AUTHORED.push({ scene: id, step, roll: st.roll })
       // Damage rolls inside a step have no test line in the legacy engine: offer them as chips.
       if (st.roll?.type === 'damage') chips.push(rollToChip(st.roll, skillLabel))
       const br = branchOf(st)
@@ -198,7 +213,7 @@ export function storyToEngine(story: StoryForEngine, skillLabel: SkillLabel): En
         h: st.title,
         br: br === undefined ? undefined : html(br),
         txt: html(st.text),
-        test: st.test ?? (st.roll ? rollToTest(st.roll, skillLabel) : undefined),
+        test: st.roll && needsPreview(st.roll) ? undefined : st.test ?? (st.roll ? rollToTest(st.roll, skillLabel) : undefined),
         ok: html(st.success),
         ko: html(st.failure),
         fail: html(st.pushed),
@@ -231,6 +246,7 @@ export function storyToEngine(story: StoryForEngine, skillLabel: SkillLabel): En
   const p = story.meta.players
 
   return {
+    AUTHORED,
     SCENARIO: clean({
       id: safeId(story.meta.id),
       t: story.meta.title,

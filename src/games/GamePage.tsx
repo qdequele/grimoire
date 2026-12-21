@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router'
 import { characterKeys, useCharacters, type CharacterRow } from '@/characters/api'
 import { photoOr } from '@/characters/photo'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { Json } from '@/lib/database.types'
 import { supabase, type Tables } from '@/lib/supabase'
@@ -13,7 +14,9 @@ import type { StoryForEngine } from '@/play/legacy/adapter'
 import { engineGlobals, freshState, toLegacyCharacter, withAccountProgress } from '@/play/engineData'
 import type { EngineApi, LegacyState, NotebookEntry } from '@/play/host'
 import { sample } from '@/play/narrator'
+import { chooseGameCopy, gameWriter, type SaveNotice } from './saves'
 import { gameKeys, useGame, type GameRow, type GameState } from './api'
+import { linkKeys } from './links'
 import { GameSession } from '@/sessions/GameSession'
 import { GameGuide } from './GameGuide'
 import { TableLinksDialog, type TableMember } from './TableLinksDialog'
@@ -40,16 +43,13 @@ const SAVE_DELAY = 800
 const ENGINE_POLL = 100
 const localKey = (gameId: string) => `grimoire-game-${gameId}`
 
-/** The newest of the account copy and the browser copy (the browser one survives a closed tab). */
-function newest(remote: LegacyState | undefined, gameId: string): LegacyState | undefined {
+function browserCopy(gameId: string): LegacyState | undefined {
   try {
     const raw = localStorage.getItem(localKey(gameId))
-    const local = raw ? (JSON.parse(raw) as LegacyState) : undefined
-    if (local && (!remote || Number(local.savedAt ?? 0) > Number(remote.savedAt ?? 0))) return local
+    return raw ? JSON.parse(raw) as LegacyState : undefined
   } catch {
-    /* ignore a corrupt local copy */
+    return undefined
   }
-  return remote
 }
 
 type Tracked = ReturnType<typeof pointsFromState>
@@ -110,6 +110,7 @@ export function GamePage() {
   const qc = useQueryClient()
   const game = useGame(id)
   const characters = useCharacters()
+  const [notice, setNotice] = useState<SaveNotice>()
   const [ready, setReady] = useState(false)
   const [sessionOpen, setSessionOpen] = useState(false)
   const [tableOpen, setTableOpen] = useState(false)
@@ -175,8 +176,7 @@ export function GamePage() {
     // Confirmed values, excluding optimistic writes, for three-way merges on reload.
     const baseline: Tracked = new Map()
     let lastWritten: Tracked = new Map()
-    // Investigators who have a game_points row: their writes carry only the fields that changed.
-    const inTable = new Set<string>()
+    const pointWrites = new Map<string, Promise<void>>()
     // Keeper writes on their way, per investigator: a row read meanwhile is older for these fields.
     const sending = new Map<string, PointField[]>()
     // updated_at (the server's) of the newest row handled per investigator: an older read is dropped.
@@ -212,7 +212,9 @@ export function GamePage() {
     // Last progression written per investigator, to only write what changed.
     const written = new Map(party.map((c) => [c.id, progressKey(c.data.progress)]))
     const writeProgress = progressWriter(written, async (id, value) => {
-      const { error } = await supabase.rpc('save_character_progress', { p_character: id, p_progress: JSON.parse(value) })
+      const { error } = await supabase.rpc('save_play_progress', {
+        p_game: g.id, p_character: id, p_progress: JSON.parse(value), p_before: JSON.parse(written.get(id) ?? 'null'),
+      })
       if (error) throw error
       void qc.invalidateQueries({ queryKey: characterKeys.all, refetchType: 'none' })
     }, (error) => {
@@ -232,58 +234,92 @@ export function GamePage() {
       const ids = new Set(partyIds(legacy, storyId, accountIds))
       return new Map([...pointsFromState(legacy, storyId)].filter(([cid]) => ids.has(cid)))
     }
-    /**
-     * Keeper values to game_points: only the fields the keeper changed (an upsert sets the columns it
-     * is given), so a phone's change to another field at the same moment stays. updated_at is the
-     * server's (trigger): client clocks drift.
-     */
-    const sendPoints = (cid: string, patch: NonNullable<ReturnType<typeof keeperPatch>>, before: PointsWithChecks | undefined) => {
+    // Each absolute edit is relative to the fields the Keeper actually saw.
+    // Serialize writes per investigator, including a burst of repeated taps.
+    const sendPoints = (cid: string, patch: NonNullable<ReturnType<typeof keeperPatch>>, before: PointsWithChecks) => {
       const fields = POINT_FIELDS.filter((f) => patch[f] !== undefined)
       sending.set(cid, [...(sending.get(cid) ?? []), ...fields])
-      const persist = async () => {
-        const key = { game_id: g.id, character_id: cid, source: 'keeper' }
-        if (!inTable.has(cid) && before) {
-          // A phone can create the first row before its hint arrives. Never overwrite
-          // that row with a whole snapshot. On conflict only apply the keeper's delta.
-          const inserted = await supabase.from('game_points')
-            .upsert({ ...key, ...before, ...patch }, { ignoreDuplicates: true }).select('character_id')
-          if (inserted.error || inserted.data.length) return inserted
-        }
-        return supabase.from('game_points').upsert({ ...key, ...patch })
-      }
-      void persist().then(({ error }) => {
+      const previous = pointWrites.get(cid) ?? Promise.resolve()
+      const next = previous.then(async () => {
+        const t = tRef.current
+        const { error } = await supabase.rpc('save_keeper_points', {
+          p_game: g.id, p_character: cid, p_before: { ...before }, p_patch: patch,
+        })
         const left = [...(sending.get(cid) ?? [])]
         for (const f of fields) left.splice(left.indexOf(f), 1)
         sending.set(cid, left)
-        if (error) {
-          console.error('Points save failed', error)
-          // Not written: the table still holds what it held, so the next save sends these again.
-          const held = lastWritten.get(cid)
-          if (!before) lastWritten.delete(cid)
-          else if (held) {
-            for (const f of fields) if (held[f] === patch[f]) held[f] = before[f]
-            if (patch.checks && held.checks.join('\n') === patch.checks.join('\n')) held.checks = before.checks
+        if (error?.message === 'points_changed') {
+          // Keep the optimistic value as the comparison base until readPoints
+          // applies the winning row and records the correction in the journal.
+          if (!disposed) {
+            toast.error(t('Les points ont changé. Vérifie les valeurs avant de recommencer.'))
+            readPoints(cid)
           }
           return
         }
-        const base = baseline.get(cid) ?? before
-        if (base) baseline.set(cid, { ...base, ...patch })
-        inTable.add(cid)
-        // The row as it is once the write is in: a phone may have changed it meanwhile.
+        if (error) {
+          console.error('Points save failed', error)
+          if (!disposed) toast.error(t('Impossible de sauvegarder les points.'))
+          // Retry unconfirmed fields at the next save, even after a burst.
+          const held = lastWritten.get(cid)
+          const base = baseline.get(cid) ?? before
+          if (held) {
+            for (const f of fields) if (held[f] === patch[f]) held[f] = base[f]
+            if (patch.checks && held.checks.join('\n') === patch.checks.join('\n')) held.checks = base.checks
+          }
+          return
+        }
+        baseline.set(cid, { ...(baseline.get(cid) ?? before), ...patch })
         if (!disposed) readPoints(cid)
       })
+      pointWrites.set(cid, next)
     }
     const savePoints = (legacy: LegacyState) => {
       const now = accountPoints(legacy)
       for (const [cid, v] of now) {
         const before = lastWritten.get(cid)
         const patch = keeperPatch(v, before)
-        if (patch) sendPoints(cid, patch, before)
+        if (before && patch) sendPoints(cid, patch, before)
+        else if (!before) baseline.set(cid, v)
       }
       lastWritten = now
     }
+    const writerId = crypto.randomUUID()
+    const keepLocal = (legacy: LegacyState, playRevision: number) => {
+      try {
+        localStorage.setItem(localKey(g.id), JSON.stringify({ ...legacy, playRevision, writerId }))
+      } catch {
+        /* storage full or blocked: the account copy still goes through */
+      }
+    }
+    const writer = gameWriter({
+      revision: g.state.playRevision ?? 0,
+      save: async ({ state, removed }, playRevision, op) => {
+        const { data } = await supabase.rpc('save_game_state', {
+          p_game: g.id, p_state: { ...state, playRevision } as unknown as Json, p_removed: removed, p_op: op,
+        }).throwOnError()
+        return data
+      },
+      confirmed: (revision) => {
+        // A newer change may have arrived while waiting for the server.
+        // Never retag another browser tab's snapshot with our acknowledgement.
+        if (latest && browserCopy(g.id)?.writerId === writerId) keepLocal(latest, revision)
+        if (!disposed) setNotice(undefined)
+        void qc.invalidateQueries({ queryKey: gameKeys.one(g.id), refetchType: 'none' })
+        void qc.invalidateQueries({ queryKey: [...gameKeys.all, 'mine'] })
+      },
+      failed: (local, retry) => {
+        if (disposed) return
+        // The Keeper may have moved again while this request was in flight.
+        local = (latest && sceneOf(latest)) || local
+        setNotice({ local, retry })
+        if (!retry) void supabase.from('games').select('state').eq('id', g.id).single().then(({ data }) => {
+          if (!disposed && data) setNotice({ local, remote: (data.state as unknown as GameState).scene })
+        })
+      },
+    })
     const flush = () => {
-      if (!pending) return
+      if (!pending || writer.conflicted()) return
       const legacy = pending
       pending = null
       saveProgress(legacy)
@@ -300,16 +336,7 @@ export function GamePage() {
       // The database keeps investigators who joined from a phone since (not yet in the engine);
       // only the ones the keeper removed in the engine leave the party.
       const removed = [...accountIds].filter((cid) => !inEngine.includes(cid))
-      void supabase
-        .rpc('save_game_state', { p_game: g.id, p_state: state as unknown as Json, p_removed: removed })
-        .then(({ error }) => {
-          if (error) return console.error('Game save failed', error)
-          // The running game never reads its own row again (it keeps what it started from): mark it
-          // stale without downloading the state just sent and the story with it. The home list is
-          // refetched where it is shown (after "Quitter"), else when it next is.
-          void qc.invalidateQueries({ queryKey: gameKeys.one(g.id), refetchType: 'none' })
-          void qc.invalidateQueries({ queryKey: [...gameKeys.all, 'mine'] })
-        })
+      writer.enqueue({ state, removed })
     }
 
     /**
@@ -323,11 +350,14 @@ export function GamePage() {
       const before = seen.get(cid)
       if (before && Date.parse(r.updatedAt) < Date.parse(before)) return
       seen.set(cid, r.updatedAt)
-      inTable.add(cid)
       const last = lastWritten.get(cid)
       const current = latest ? pointsFromState(latest, storyId).get(cid) : undefined
-      baseline.set(cid, r)
-      const merged = mergeRow(r, last, current, new Set(sending.get(cid)))
+      const pendingFields = new Set(sending.get(cid))
+      const confirmed = { ...r }
+      const base = baseline.get(cid)
+      if (base) for (const field of pendingFields) confirmed[field] = base[field]
+      baseline.set(cid, confirmed)
+      const merged = mergeRow(r, last, current, pendingFields)
       lastWritten.set(cid, { ...merged.table, checks: last?.checks ?? r.checks })
       if (merged.changed) e.setPoints(cid, merged.engine)
     }
@@ -450,7 +480,6 @@ export function GamePage() {
       const rows = (points.data ?? []).map(toPointsRow)
       for (const r of rows) {
         seen.set(r.characterId, r.updatedAt)
-        inTable.add(r.characterId)
       }
       // Phone rows written after the keeper's last account save are newer than the saved state.
       // Both times are the server's (save_game_state stamps serverSavedAt).
@@ -464,13 +493,15 @@ export function GamePage() {
         data: engineGlobals(story),
         loadState: (f) => {
           const list = party.map((c) => ({ id: c.id, data: c.data, player: c.player?.name }))
-          const saved = newest(g.state.legacy, g.id)
+          const saved = chooseGameCopy(g.state, browserCopy(g.id))
           // An unconfirmed change survives reopening when the account still has its baseline.
           const bases = saved?.progressBase as Record<string, string> | undefined
           const toRefresh = list.filter((c) => bases?.[c.id] !== written.get(c.id))
-          let S = saved ? withAccountProgress(saved, toRefresh) : freshState(f, { storyId, party: list })
+          let S = saved ? withAccountProgress(saved, toRefresh) : freshState(f, {
+            storyId, party: list, scene: g.state.scene, done: g.state.done,
+          })
           S = addMissingMembers(S, f, storyId, list)
-          S = applyPoints(S, storyId, rows, since)
+          S = applyPoints(S, storyId, rows, saved ? since : 0)
           // What game_points holds, so keeper changes that never reached it (tab closed before the
           // write) go out with the first save. Investigators without a row: the state, nothing to send.
           const db = new Map(rows.map((r) => [r.characterId, r]))
@@ -484,14 +515,12 @@ export function GamePage() {
           return S
         },
         save: (s) => {
-          const copy = JSON.parse(JSON.stringify(s)) as LegacyState
+          // Never overwrite another tab's newer browser copy after a conflict.
+        if (writer.conflicted()) return
+        const copy = JSON.parse(JSON.stringify(s)) as LegacyState
           copy.pointsBase = Object.fromEntries(baseline)
           copy.progressBase = Object.fromEntries(written)
-          try {
-            localStorage.setItem(localKey(g.id), JSON.stringify(copy))
-          } catch {
-            /* storage full or blocked: the account copy still goes through */
-          }
+          keepLocal(copy, writer.revision())
           pending = copy
           latest = copy
           screenControl.sceneChanged(sceneOf(copy))
@@ -561,6 +590,7 @@ export function GamePage() {
       setMembers(party.map(toMember))
       setScreen(screenControl)
       window.addEventListener('pagehide', onHide)
+      window.addEventListener('online', writer.retry)
       setReady(true)
     })()
 
@@ -568,6 +598,7 @@ export function GamePage() {
       disposed = true
       calls.stop()
       window.removeEventListener('pagehide', onHide)
+      window.removeEventListener('online', writer.retry)
       onHide()
       live.current = null
       screenControl.dispose()
@@ -614,8 +645,14 @@ export function GamePage() {
         if (cid) live.current?.onItems(cid)
       })
       // Only investigators listed in the game's party in the database join (catchUp reads it).
-      .on('broadcast', { event: 'member' }, () => live.current?.catchUp())
-      .on('broadcast', { event: 'rotate' }, () => void qc.invalidateQueries({ queryKey: gameKeys.one(id) }))
+      .on('broadcast', { event: 'member' }, () => {
+        live.current?.catchUp()
+        void qc.invalidateQueries({ queryKey: linkKeys.game(id) })
+      })
+      .on('broadcast', { event: 'rotate' }, () => {
+        void qc.invalidateQueries({ queryKey: linkKeys.game(id) })
+        void qc.invalidateQueries({ queryKey: gameKeys.one(id) })
+      })
       .on('broadcast', { event: 'roll' }, () => rolls())
       .subscribe((status) => {
         if (status !== 'SUBSCRIBED') return
@@ -650,16 +687,40 @@ export function GamePage() {
       </div>
     )
   }
+  const sceneName = (scene: string) =>
+    start?.game.story?.content.acts.flatMap((act) => act.scenes).find((s) => s.id === scene)?.title || scene
   return (
     <>
-      <iframe ref={iframe} src="/play.html" title={t('Partie')} className="fixed inset-0 h-svh w-full border-0"
-        onLoad={(event) => setGameDocument(event.currentTarget.contentDocument)} />
+      <div className="fixed inset-0 flex h-svh flex-col">
+        <iframe ref={iframe} src="/play.html" title={t('Partie')} className="min-h-0 w-full flex-1 border-0"
+          onLoad={(event) => setGameDocument(event.currentTarget.contentDocument)} />
+        {notice && (
+          <div role="alert" className="max-h-[40svh] shrink-0 overflow-y-auto border-t border-gold bg-background">
+            <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 p-3">
+              {notice.retry ? (
+                <>
+                  <span>{t('Sauvegarde impossible. Tes modifications sont encore visibles ici.')}</span>
+                  <Button onClick={notice.retry}>{t('Réessayer')}</Button>
+                </>
+              ) : (
+                <>
+                  <span>{t('La partie a changé ailleurs. Les sauvegardes sont suspendues.')}</span>
+                  <p className="w-full break-words">{t('Ici · {local} / Compte · {remote}', {
+                    local: sceneName(notice.local), remote: notice.remote ? sceneName(notice.remote) : '…',
+                  })}</p>
+                  <Button onClick={() => window.location.reload()}>{t('Charger la version distante')}</Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
       {gameDocument && screen && start?.game.story && (
         <GameGuide frame={gameDocument} control={screen} gameId={id} content={start.game.story.content}
           party={members} items={storyItems} showSheet={setSheetOf} />
       )}
       {gameDocument && screen && start?.game.story && (
-        <GameSession frame={gameDocument} control={screen} game={start.game} open={sessionOpen} onOpen={setSessionOpen} />
+        <GameSession key={start.game.owner_id} frame={gameDocument} control={screen} game={start.game} open={sessionOpen} onOpen={setSessionOpen} />
       )}
       <TableLinksDialog openLobby={() => { setTableOpen(false); setSessionOpen(true) }} gameId={id} party={members} open={tableOpen} onOpenChange={setTableOpen} />
       <CharacterSheetDialog characterId={sheetOf} storyItems={storyItems} onOpenChange={(open) => !open && setSheetOf(null)} />

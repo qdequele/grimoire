@@ -129,6 +129,10 @@ describe('story → engine: story text is never markup', () => {
     // Plain text, never HTML: titles, names, labels. The engine escapes them where it writes them
     // (engine-markup.test.ts runs it), and reads them as text elsewhere (Journal, narrator, toasts).
     expect(raw).toEqual([
+      // Only used via textContent and React in the Keeper's authored preview.
+      'AUTHORED.*.roll.dice',
+      'AUTHORED.*.roll.label',
+      'AUTHORED.*.roll.san',
       'BEASTS.*.atk.*.*', // an attack's name and damage (its skill value is a number)
       'BEASTS.*.n',
       'HANDOUTS.h1.t',

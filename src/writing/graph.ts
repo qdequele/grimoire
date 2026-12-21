@@ -115,7 +115,7 @@ export function reachable(graph: Graph, scenes: Set<string>, failed?: string) {
 }
 
 /** Only a declared branch overrides the default link to the next scene. */
-export function openingScenes(scenes: Chapter[]) {
+export function openingScenes(scenes: Array<{ id: string; next?: string[]; flow?: { goto?: string[] }[] }>) {
   const edges = new Map(
     scenes.map((s, i) => [
       s.id,

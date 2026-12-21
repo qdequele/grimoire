@@ -117,10 +117,11 @@ export function Moderation({ shelf }: { shelf: Shelf }) {
             </h4>
             <p className="whitespace-pre-wrap">{r.body}</p>
             <Reason
-              key={r.state}
+              key={r.state + r.version}
               shelf={shelf}
               id={r.listing}
               review={r.id}
+              version={r.version}
               actions={
                 open &&
                 r.state === 'submitted' &&

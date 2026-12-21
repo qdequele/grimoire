@@ -25,9 +25,9 @@ export function ModePicker({ value, change }: { value: Mode; change: (mode: Mode
 }
 
 function venueTip(t: T, venue: Draft['settings']['venue']) {
-  if (venue === 'online') return t('Rejoins ton appel vocal, puis copie le lien de la table depuis la partie. Partage uniquement l’écran d’ambiance.')
-  if (venue === 'hybrid') return t('Affiche le QR code pour les personnes sur place et envoie le lien aux autres. Garde un seul haut-parleur dans la pièce.')
-  return t('Une fois en jeu, ouvre « Table » pour afficher le QR code. Les joueurs peuvent aussi garder leurs dés et leurs fiches papier.')
+  if (venue === 'online') return t('Dans « Séance », ouvre l’accueil et copie l’invitation dans ton appel vocal. Partage uniquement l’écran d’ambiance.')
+  if (venue === 'hybrid') return t('Dans « Séance », ouvre l’accueil. Affiche le QR code sur place et envoie l’invitation aux autres. Garde un seul haut-parleur dans la pièce.')
+  return t('Dans « Séance », ouvre l’accueil pour afficher le QR code et approuver chaque place. Les joueurs peuvent aussi garder leurs dés et leurs fiches papier.')
 }
 
 interface Props { draft: Draft; edit: Edit; story: KeeperStory }

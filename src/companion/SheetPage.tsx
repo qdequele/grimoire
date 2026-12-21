@@ -1,6 +1,6 @@
 import { Camera, Check, Dices, Minus, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Link, Navigate, NavLink, Outlet, useOutletContext, useParams } from 'react-router'
+import { useState } from 'react'
+import { Navigate, NavLink, Outlet, useOutletContext, useParams } from 'react-router'
 import { Avatar } from '@/characters/Avatar'
 import { PhotoDialog } from '@/characters/PhotoDialog'
 import { Button } from '@/components/ui/button'
@@ -9,9 +9,8 @@ import { cn } from '@/lib/utils'
 import type { Points } from '@/play/companion'
 import { CHARACTERISTIC_INFO, CHARACTERISTICS, PROFILE_FIELDS, SKILL_BY_ID } from '@/rules/d100'
 import { Masthead } from '@/theme/Masthead'
-import { pointsOf, rememberCharacter, useSetPhoto, useSetPoints, type CompanionMember, type CompanionView } from './api'
+import { pointsOf, useSetPhoto, useSetPoints, type CompanionMember, type CompanionView } from './api'
 import { useCompanionContext, type CompanionContext } from './CompanionLayout'
-import type { PickState } from './PickPage'
 import { RollDialog, type RollTarget } from './Dice'
 import { useIsWide } from './table'
 import { TableView } from './TableView'
@@ -47,10 +46,7 @@ export function SheetPage() {
   const setPhoto = useSetPhoto(token)
   const wide = useIsWide()
 
-  useEffect(() => {
-    if (member && !view.focus) rememberCharacter(token, member.id)
-  }, [member, view.focus, token])
-
+  if (!view.focus) return <Navigate to={`/t/${token}`} replace />
   if (view.focus && view.focus !== characterId) return <Navigate to={`/t/${token}/c/${view.focus}`} replace />
   if (!member) {
     return (
@@ -58,7 +54,6 @@ export function SheetPage() {
         <Masthead compact eyebrow={view.game.title || t('À la table')} title="Grimoire" />
         <span className="double-rule" />
         <p role="alert" className="text-center font-serif text-xl">{t("Cet investigateur n'est plus dans la partie.")}</p>
-        {!view.focus && <ChangeLink token={token} />}
       </div>
     )
   }
@@ -98,7 +93,6 @@ export function SheetPage() {
           <span className="double-rule" />
           <div className="flex min-w-0 flex-col gap-6">
             <Outlet context={{ ...ctx, member } satisfies SheetContext} />
-            {!view.focus && <ChangeLink token={token} />}
           </div>
         </div>
       )}
@@ -132,22 +126,6 @@ export function SheetPage() {
         </div>
       </nav>
     </>
-  )
-}
-
-export function ChangeLink({ token, className }: { token: string; className?: string }) {
-  const t = useT()
-  return (
-    <Link
-      to={`/t/${token}`}
-      state={{ pick: true } satisfies PickState}
-      className={cn(
-        'mx-auto text-xs tracking-[0.2em] text-muted-foreground uppercase underline underline-offset-4 hover:text-foreground',
-        className,
-      )}
-    >
-      {t("Changer d'investigateur")}
-    </Link>
   )
 }
 

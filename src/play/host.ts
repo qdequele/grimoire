@@ -7,6 +7,7 @@ import type { SampleMessage, SampleOptions } from './narrator'
 
 /** Everything the legacy engine reads as GRIMOIRE_DATA.<NAME> (see scripts/extract-engine.mjs). */
 export interface EngineGlobals {
+  AUTHORED?: import('./legacy/adapter').AuthoredRoll[]
   SCENARIOS: unknown[]
   BEASTS: Record<string, unknown[]>
   INV0: unknown[]

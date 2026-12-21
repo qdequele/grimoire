@@ -21,12 +21,27 @@ export interface TableDocument {
   createdAt: string
 }
 
+type PublicRoll = Pick<TableRoll, 'id' | 'result' | 'kind' | 'createdAt' | 'source'>
+function readRoll(row: Record<string, unknown>): TableRoll | PublicRoll | null {
+  if ('characterId' in row || 'character_id' in row) return asTableRoll(row)
+  const { id, kind, result, createdAt, source } = row
+  if (
+    typeof id !== 'string' ||
+    typeof createdAt !== 'string' ||
+    typeof result !== 'number' ||
+    (kind !== 'check' && kind !== 'damage' && kind !== 'dice') ||
+    (source !== 'keeper' && source !== 'phone')
+  )
+    return null
+  return { id, kind, result, createdAt, source }
+}
+
 export interface TableView {
   screen: ScreenState
   /** Newest first. */
   documents: TableDocument[]
   /** Newest first: every investigator's rolls, the keeper's for them included. */
-  rolls: TableRoll[]
+  rolls: (TableRoll | PublicRoll)[]
 }
 
 export const tableKey = (token: string) => companionKeys.table(token)
@@ -56,8 +71,12 @@ export function asTable(raw: unknown): TableView {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   return {
     screen: parseScreen(r.screen),
-    documents: objects(r.documents).map(asDocument).filter((d): d is TableDocument => !!d),
-    rolls: objects(r.rolls).map(asTableRoll).filter((x): x is TableRoll => !!x),
+    documents: objects(r.documents)
+      .map(asDocument)
+      .filter((d): d is TableDocument => !!d),
+    rolls: objects(r.rolls)
+      .map(readRoll)
+      .filter((x) => x !== null),
   }
 }
 

@@ -78,7 +78,7 @@ export function Discovery({ shelf }: { shelf: Shelf }) {
   const history = useChronicle()
   const [filters, set] = useState(emptySearch)
   const { tones, levels } = labels(t)
-  const played = new Set(history.value?.games.map((g) => g.story))
+  const played = new Set(history.value?.games.filter((g) => g.played).map((g) => g.story))
   const entries = [
     ...(curated.data ?? []).flatMap((row) =>
       editorial(

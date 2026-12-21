@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useBeforeUnload, useBlocker } from 'react-router'
 import { createPortal } from 'react-dom'
 import { UsersRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,8 @@ import { usePreparation } from '@/preparation/api'
 import { useSession, type Room } from './api'
 import { ClockBar, Notice, Section, Tabs } from './Common'
 import { Lobby, OpenRoom } from './Lobby'
+import type { AuthoredRoll } from '@/play/legacy/adapter'
+import { bindChecks, describeCheck } from './authored'
 import { Checks } from './Checks'
 import { Discoveries } from './Discoveries'
 import { Board } from './Board'
@@ -22,9 +24,21 @@ import { Cartography } from './Reveals'
 import { Discord, discordEnabled } from './Discord'
 import { Messages } from './Messages'
 
-function Checkpoint({ room, scene, story }: { room: Room; scene?: string; story?: KeeperStory }) {
+function Checkpoint({
+  room,
+  scene,
+  story,
+  memo,
+  set,
+}: {
+  room: Room
+  scene?: string
+  story?: KeeperStory
+  memo: string
+  set: (memo: string) => void
+}) {
   const t = useT()
-  const [memo, set] = useState('')
+  const [present, mark] = useState<string[]>([])
   const [confirm, ask] = useState<{ action: 'end' | 'finish'; closeKey?: string; scene?: string }>()
   const s = room.session
   const seats = s.seats?.filter((a) => a.status !== 'waiting') ?? []
@@ -47,6 +61,17 @@ function Checkpoint({ room, scene, story }: { room: Room; scene?: string; story?
           >
             <strong>{a.name}</strong>
             <Points initial={a.initial} stats={a.stats} />
+            <label className="flex w-full items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                disabled={!!confirm}
+                checked={present.includes(a.id)}
+                onChange={(e) =>
+                  mark(e.target.checked ? [...present, a.id] : present.filter((id) => id !== a.id))
+                }
+              />
+              {t('Confirmer la participation sur papier de {name}', { name: a.name })}
+            </label>
           </div>
         ))}
         <p>{t('{n} messages remis', { n: s.cards?.length ?? 0 })}</p>
@@ -83,7 +108,7 @@ function Checkpoint({ room, scene, story }: { room: Room; scene?: string; story?
       </div>
       <label className="block">
         {t('Pistes à reprendre · notes privées')}
-        <Textarea value={memo} onChange={(e) => set(e.target.value)} maxLength={4000} />
+        <Textarea value={memo} disabled={room.busy} onChange={(e) => set(e.target.value)} maxLength={4000} />
       </label>
       {confirm ? (
         <>
@@ -97,7 +122,11 @@ function Checkpoint({ room, scene, story }: { room: Room; scene?: string; story?
           </p>
           <Button
             disabled={room.busy || changed}
-            onClick={() => room.act(confirm.action, { memo, scene, closeKey: confirm.closeKey })}
+            onClick={async () => {
+              const attended = seats.filter((a) => present.includes(a.id)).map((a) => a.id)
+              if (await room.act(confirm.action, { memo, scene, closeKey: confirm.closeKey, attended }))
+                set('')
+            }}
           >
             {t('Confirmer la clôture')}
           </Button>
@@ -141,6 +170,39 @@ export function GameSession({
   const prep = usePreparation('game_id', game.id)
   const s = room?.session
   const [tab, set] = useState<Tab>('lobby')
+  const [preview, showCheck] = useState<AuthoredRoll>()
+  useEffect(() => {
+    if (!story) return
+    return bindChecks(
+      frame,
+      () => control.currentScene,
+      t,
+      story,
+      (entry) => {
+        showCheck(entry)
+        set('checks')
+        onOpen(true)
+      },
+    )
+  }, [frame, control, t, story, onOpen])
+  // This component is scoped to one Keeper and game. Another tab can
+  // close the evening while we type, so retain every unconfirmed draft
+  // until its own confirmation or an explicit discard.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const pendingNotes = Object.entries(drafts)
+  const dirty = pendingNotes.length > 0
+  function edit(session: string, text: string) {
+    setDrafts((old) => {
+      const next = { ...old }
+      if (text) next[session] = text
+      else delete next[session]
+      return next
+    })
+  }
+  const blocker = useBlocker(dirty)
+  useBeforeUnload((event) => {
+    if (dirty) event.preventDefault()
+  })
   const target = frame.querySelector('#qa .qa-tools')
   const waiting = s?.seats?.filter((a) => a.status === 'waiting').length ?? 0
   const pending = s?.checks?.filter((r) => r.status === 'pending').length ?? 0
@@ -182,7 +244,33 @@ export function GameSession({
               {t('Télécharger pour ce soir')} ↗
             </Link>
           </div>
+          {preview && story && tab === 'checks' && (
+            <section className="space-y-2 border border-gold/40 p-3">
+              <strong>{describeCheck(t, preview.roll, story)}</strong>
+              <p>
+                {t(
+                  'Vérifie les seuils et les destinataires avant l’envoi. Tu peux aussi jouer avec des dés physiques.',
+                )}
+              </p>
+              <Button variant="ghost" size="sm" onClick={() => showCheck(undefined)}>
+                {t('Annuler')}
+              </Button>
+            </section>
+          )}
           <Notice {...state} />
+          {pendingNotes.map(([id, text]) => (
+            <div key={id} className="space-y-2 border border-gold/40 p-3 text-sm">
+              <p role="status">
+                {t('Pistes à reprendre · notes privées')} · {t('Modifications non enregistrées')}
+              </p>
+              {(closed || id !== s?.id) && (
+                <Textarea readOnly aria-label={t('Brouillon')} value={text} />
+              )}
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => edit(id, '')}>
+                {t('Supprimer le brouillon')}
+              </Button>
+            </div>
+          ))}
           {state.loading ? (
             <p>{t('Ouverture de la séance…')}</p>
           ) : !room || !s ? (
@@ -234,7 +322,14 @@ export function GameSession({
                   />
                   {tab === 'discord' && discordEnabled && <Discord game={game.id} />}
                   {tab === 'lobby' && <Lobby {...room} />}
-                  {tab === 'checks' && <Checks {...room} />}
+                  {tab === 'checks' && (
+                    <Checks
+                      {...room}
+                      key={s.id + JSON.stringify(preview)}
+                      preset={preview?.roll}
+                      clearPreset={() => showCheck(undefined)}
+                    />
+                  )}
                   {tab === 'inbox' && (
                     <Messages
                       {...room}
@@ -251,12 +346,42 @@ export function GameSession({
                   {tab === 'stage' && <Director room={room} story={story} scene={control.currentScene} />}
                   {tab === 'map' && <Cartography room={room} places={story?.investigation?.places} />}
                   {tab === 'close' && (
-                    <Checkpoint room={room} scene={control.currentScene ?? game.state.scene} story={story} />
+                    <Checkpoint
+                      key={s.id}
+                      room={room}
+                      scene={control.currentScene ?? game.state.scene}
+                      story={story}
+                      memo={drafts[s.id] ?? ''}
+                      set={(text) => edit(s.id, text)}
+                    />
                   )}
                 </>
               )}
             </>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={blocker.state === 'blocked'}
+        onOpenChange={(visible) => {
+          if (!visible && blocker.state === 'blocked') blocker.reset()
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>{t('Modifications non enregistrées')}</DialogTitle>
+          <DialogDescription>{t('Pistes à reprendre · notes privées')}</DialogDescription>
+          <Button
+            onClick={() => {
+              blocker.reset?.()
+              onOpen(true)
+              set('close')
+            }}
+          >
+            {t('Rester')}
+          </Button>
+          <Button variant="ghost" onClick={() => blocker.proceed?.()}>
+            {t('Quitter sans enregistrer')}
+          </Button>
         </DialogContent>
       </Dialog>
     </>

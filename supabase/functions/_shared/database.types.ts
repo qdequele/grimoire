@@ -903,6 +903,7 @@ export type Database = {
       }
       table_links: {
         Row: {
+          allow_creation: boolean
           character_id: string | null
           created_at: string
           game_id: string
@@ -912,6 +913,7 @@ export type Database = {
           token: string
         }
         Insert: {
+          allow_creation?: boolean
           character_id?: string | null
           created_at?: string
           game_id: string
@@ -921,6 +923,7 @@ export type Database = {
           token?: string
         }
         Update: {
+          allow_creation?: boolean
           character_id?: string | null
           created_at?: string
           game_id?: string
@@ -1038,6 +1041,7 @@ export type Database = {
       companion_link: {
         Args: { p_token: string }
         Returns: {
+          allow_creation: boolean
           character_id: string | null
           created_at: string
           game_id: string
@@ -1056,6 +1060,10 @@ export type Database = {
       companion_open: { Args: { p_token: string }; Returns: Json }
       companion_owner: { Args: { p_token: string }; Returns: string }
       companion_party: { Args: { p_game: string }; Returns: string[] }
+      companion_register: {
+        Args: { p_data: Json; p_player_name: string; p_token: string }
+        Returns: string
+      }
       companion_reload_item: {
         Args: { p_token: string; p_weapon: string }
         Returns: number
@@ -1111,6 +1119,7 @@ export type Database = {
       companion_set_point: {
         Args: {
           p_character: string
+          p_expected: number
           p_field: string
           p_token: string
           p_value: number
@@ -1244,7 +1253,30 @@ export type Database = {
         Returns: undefined
       }
       save_game_state: {
-        Args: { p_game: string; p_removed: string[]; p_state: Json }
+        Args: {
+          p_game: string
+          p_op?: string
+          p_removed: string[]
+          p_state: Json
+        }
+        Returns: number
+      }
+      save_keeper_points: {
+        Args: {
+          p_before: Json
+          p_character: string
+          p_game: string
+          p_patch: Json
+        }
+        Returns: undefined
+      }
+      save_play_progress: {
+        Args: {
+          p_before: Json
+          p_character: string
+          p_game?: string
+          p_progress: Json
+        }
         Returns: undefined
       }
       schedule_evening: {

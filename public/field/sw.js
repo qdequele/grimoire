@@ -1,6 +1,6 @@
 // Scope is /field/ only. Never cache the app, authenticated responses, an
 // invitation URL or a request other than one of these fixed same-origin files.
-const version = 'grimoire-field-shell-1'
+const version = 'grimoire-field-shell-2'
 const files = ['index.html', 'desk.js', 'vault.js', 'paper.css'].map(
   (name) => new URL(name, self.registration.scope).href,
 )

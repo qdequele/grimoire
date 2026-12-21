@@ -41,7 +41,7 @@ export function hostileStory(lang = 'fr', opts: { ids?: boolean; storyId?: boole
   /** The same where the format wants a number: story.json is untrusted, a string can sit there. */
   const badNumber = (field: string) => bad(field) as unknown as number
 
-  const scene = (base: string, extra: object = {}) => ({
+  const scene = (base: string, extra: object = {}): StoryForEngine['acts'][number]['scenes'][number] => ({
     id: id(base),
     title: bad(`scene.title (${base})`),
     ref: bad('scene.ref'),

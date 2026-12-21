@@ -7,7 +7,15 @@ import { links } from './links'
 import { move, newId, type Chapter, type Step } from './graph'
 import { Block, Choice, Text, Toggle, type Fields } from './Fields'
 
-function Check({ step, set }: { step: Step; set: (fn: (item: Step) => void) => void }) {
+function Check({
+  step,
+  set,
+  npcs,
+}: {
+  npcs: Array<[string, string]>
+  step: Step
+  set: (fn: (item: Step) => void) => void
+}) {
   const t = useT()
   const roll = step.roll
   return (
@@ -94,6 +102,36 @@ function Check({ step, set }: { step: Step; set: (fn: (item: Step) => void) => v
               })
             }
           />
+        )}
+        {roll?.type === 'opposed' && (
+          <>
+            <Choice
+              label={t('PNJ adverse')}
+              optional
+              value={roll.against?.npc}
+              options={npcs}
+              set={(v) =>
+                set((f) => {
+                  if (v) f.roll!.against = { ...f.roll!.against, npc: v }
+                  else delete f.roll!.against
+                })
+              }
+            />
+            {roll.against?.npc && (
+              <Choice
+                label={t('Compétence adverse')}
+                optional
+                value={roll.against.skill}
+                options={SKILLS.map(({ id }) => [id, skillName(t, id)])}
+                set={(v) =>
+                  set((f) => {
+                    if (v) f.roll!.against!.skill = v
+                    else delete f.roll!.against!.skill
+                  })
+                }
+              />
+            )}
+          </>
         )}
         {roll?.type === 'san' && (
           <Text
@@ -279,7 +317,11 @@ function SceneFields({ book, scene, set }: Fields & { scene: Chapter; set: (fn: 
             {i + 1} · {step.title || t('Jet')}
           </summary>
           <div className="mt-3 space-y-3 pl-3">
-            <Check step={step} set={(fn) => set((s) => fn(s.flow![i]))} />
+            <Check
+              npcs={(book.npcs ?? []).map((npc) => [npc.id, npc.name])}
+              step={step}
+              set={(fn) => set((s) => fn(s.flow![i]))}
+            />
             <Button
               size="sm"
               variant="outline"

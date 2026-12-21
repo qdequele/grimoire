@@ -1,4 +1,7 @@
 import { currentSkills, type LastingChange } from '@/characters/character'
+import type { T } from '@/i18n/t'
+import type { Characteristic } from '@/rules/d100'
+import { offlineStory } from './paper'
 import { enoughSpace } from './compare'
 import type { GameRow } from '@/games/api'
 import { supabase } from '@/lib/supabase'
@@ -18,6 +21,7 @@ export interface Summary {
   party: Array<{
     name: string
     occupation?: string
+    characteristics?: Partial<Record<Characteristic, number>> | null
     skills?: Record<string, number>
     continuity?: LastingChange[]
     improved?: Record<string, number>
@@ -38,6 +42,7 @@ export interface Opened {
   replace: (next: Entry[]) => Promise<void>
 }
 interface Vault {
+  hasKits: (owner: string) => Promise<boolean>
   info: (owner: string, id: string) => Promise<Stamp | null>
   save: (owner: string, id: string, passphrase: string, kit: Kit) => Promise<void>
   openKit: (owner: string, id: string, passphrase: string) => Promise<Opened>
@@ -108,10 +113,11 @@ function inline(blob: Blob) {
 }
 /** Use a positive projection of the edition. Exclude credentials, device
  * identifiers, screen state, original upload URLs, and inactive pack files. */
-export async function prepareKit(game: GameRow, summary: Summary, chosen: string[]) {
+export async function prepareKit(game: GameRow, summary: Summary, chosen: string[], t: T) {
   const pack = game.story
   const story = readStory(pack?.content)
-  if (!story || !pack || !summary.pinned || summary.edition !== pack.pack_revision) throw new Error('game_changed')
+  if (!story || !pack || !summary.pinned || summary.edition !== pack.pack_revision)
+    throw new Error('game_changed')
   await setupShell()
   const estimate = (await navigator.storage?.estimate?.()) ?? {}
   if (!enoughSpace(estimate, JSON.stringify(story).length * 2)) throw new Error('space')
@@ -138,7 +144,7 @@ export async function prepareKit(game: GameRow, summary: Summary, chosen: string
     if (total > sizeLimit || !enoughSpace(estimate, total * 2)) throw new Error('space')
     assets.push({ path, data: await inline(data) })
   }
-  const text = JSON.stringify({ ...summary, story }, (_key, value) =>
+  const text = JSON.stringify({ ...summary, story: offlineStory(t, story) }, (_key, value) =>
     typeof value === 'string' ? value.replace(/https?:\/\/[^\s]+/gi, '[…]') : value,
   )
   if (!enoughSpace(estimate, text.length * 2 + total * 2)) throw new Error('space')

@@ -101,6 +101,7 @@ export function engineGlobals(story: StoryForEngine): EngineGlobals {
     ...FALLBACK,
     ...PRIVATE,
     I18N,
+    AUTHORED: e.AUTHORED,
     SCENARIOS: [e.SCENARIO],
     BEASTS: { [story.meta.id]: e.BEASTS },
     INV0: e.INV0,
@@ -187,6 +188,8 @@ export function findOrAddPlayer(players: Array<{ id: string; name: string }>, na
 
 export interface NewGame {
   storyId: string
+  scene?: string
+  done?: string[]
   /** player: the name of who plays them, if anyone. */
   party: Array<{ id: string; data: CharacterData; player?: string }>
 }
@@ -195,7 +198,7 @@ export interface NewGame {
 export function freshState(f: EngineFactories, game: NewGame): LegacyState {
   const S = f.fresh() as {
     view: string; hv: string; cur: string; chars: unknown[]; players: Array<{ id: string; name: string }>
-    prog: Record<string, Record<string, unknown>>; scen: Record<string, { party: unknown[] }>
+    prog: Record<string, Record<string, unknown>>; scen: Record<string, { party: unknown[]; scene?: string; done?: Record<string, boolean> }>
   }
   S.view = 'jouer'
   S.hv = 'menu'
@@ -209,8 +212,12 @@ export function freshState(f: EngineFactories, game: NewGame): LegacyState {
     S.prog[c.id] = { skills: {}, checks: [], hist: [], ...(c.data.progress ?? {}), player: name ?? '', owner }
   }
   // mkSlot reads the player from the engine's state, which doesn't exist yet: set it here.
-  S.scen[game.storyId].party = S.chars.map((c) => ({
+  const play = S.scen[game.storyId]
+  if (game.scene) play.scene = game.scene
+  if (game.done) play.done = Object.fromEntries(game.done.map((id) => [id, true]))
+  play.party = S.chars.map((c) => ({
     ...(f.mkSlot(c) as object),
+    ...(typeof S.prog[(c as { id: string }).id]?.san === 'number' ? { san: S.prog[(c as { id: string }).id].san } : {}),
     player: S.prog[(c as { id: string }).id]?.player ?? '',
   }))
   return S as unknown as LegacyState

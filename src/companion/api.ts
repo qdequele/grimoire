@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import type { CharacterData } from '@/characters/character'
 import { photoOr } from '@/characters/photo'
 import { currentT } from '@/i18n/t'
-import { asHeld, clampUses, sortHeld, type HeldItem } from '@/items/item'
+import { asHeld, sortHeld, type HeldItem } from '@/items/item'
 import type { Json } from '@/lib/database.types'
 import { supabase } from '@/lib/supabase'
 import type { Points, PointsRow } from '@/play/companion'
@@ -33,15 +33,14 @@ export interface CompanionView {
   /** The party's items, in display order. */
   items: HeldItem[]
   /**
-   * Investigators whose shown points come from a `points` broadcast since the server was last read.
-   * Anyone with a link can send on the topic, so these values are for display only: a tap reads the
-   * server before it builds on them.
+   * This grant received an invalidation before the server could be read.
+   * Keep the last confirmed values and fetch a new base before the next tap.
    */
   hinted: string[]
 }
 
-export type CompanionErrorCode = 'link_invalid' | 'not_in_game' | 'bad_value' | 'party_full' | 'network'
-const CODES: CompanionErrorCode[] = ['link_invalid', 'not_in_game', 'bad_value', 'party_full']
+export type CompanionErrorCode = 'link_invalid' | 'not_in_game' | 'bad_value' | 'party_full' | 'points_changed' | 'network'
+const CODES: CompanionErrorCode[] = ['link_invalid', 'not_in_game', 'bad_value', 'party_full', 'points_changed']
 
 export class CompanionError extends Error {
   code: CompanionErrorCode
@@ -83,21 +82,7 @@ const pointsMutationKey = (token: string) => [...companionKeys.one(token), 'poin
 
 const rememberKey = (token: string) => `grimoire-companion-${token}`
 
-/** The investigator this device picked from a table link, if any. */
-export function rememberedCharacter(token: string): string | null {
-  try {
-    return localStorage.getItem(rememberKey(token))
-  } catch {
-    return null
-  }
-}
-export function rememberCharacter(token: string, characterId: string): void {
-  try {
-    localStorage.setItem(rememberKey(token), characterId)
-  } catch {
-    /* private mode: the pick just isn't remembered */
-  }
-}
+/** Remove any old, pre-session picker preference on revocation. */
 export function forgetCharacter(token: string): void {
   try {
     localStorage.removeItem(rememberKey(token))
@@ -199,6 +184,10 @@ function onWriteError(qc: QueryClient, token: string, e: CompanionError) {
     return
   }
   const t = currentT()
+  if (e.code === 'points_changed') {
+    toast.error(t('Les points ont changé. Vérifie les valeurs avant de recommencer.'))
+    return
+  }
   toast.error(e.code === 'network' ? t('Connexion impossible. Réessaie.') : t('Modification refusée par le serveur.'))
 }
 
@@ -243,7 +232,7 @@ export interface Taps {
   shown: Partial<Points>
   /** Taps not settled. */
   running: number
-  /** `base` may hold a broadcast's values, or miss a change one announced: read the server before sending. */
+  /** A change may have overtaken our base. Read the server before sending. */
   unsure: boolean
 }
 export type TapBook = Map<string, Taps>
@@ -333,8 +322,8 @@ export function withTaps(view: CompanionView, token: string, book: TapBook): Com
  * One tap on an investigator's HP / SAN / Luck / MP. The sheet changes at once (only that field); a
  * refused tap is taken back with a toast. Taps are queued per investigator and each sends only its
  * field, so a keeper change to another field is never undone. What a tap sends comes from the tap
- * book (the last value the server accepted, plus the tap), never from the cache; when the sheet shows
- * a broadcast's values, the tap first reads the server's.
+ * book (the last value the server accepted, plus the tap). After a points
+ * notification we read the server's version before sending another tap.
  */
 export function useSetPoints(token: string) {
   const qc = useQueryClient()
@@ -362,7 +351,16 @@ export function useSetPoints(token: string) {
           }
         }
         const value = tapTarget(taps, field, delta)
-        await call(() => supabase.rpc('companion_set_point', { p_token: token, p_character: characterId, p_field: field, p_value: value }))
+        try {
+          await call(() => supabase.rpc('companion_set_point', {
+            p_token: token, p_character: characterId, p_field: field, p_value: value, p_expected: taps.base[field],
+          }))
+        } catch (error) {
+          // The next queued write can start before React Query's onError runs.
+          if (error instanceof CompanionError && (error.code === 'points_changed' || error.code === 'network'))
+            taps.unsure = true
+          throw error
+        }
         taps.base = { ...taps.base, [field]: value }
       }),
     onMutate: async (tap) => {
@@ -422,19 +420,15 @@ export function useSetPhoto(token: string) {
 }
 
 /**
- * A player creates their investigator from a table link: it joins the game at once. On success this
- * device remembers it and the view is refetched (awaited, so its sheet exists when navigating to it).
+ * Registration gives this phone a separate personal token for just the new sheet.
  * Errors are left to the page (each code has its own message); `link_invalid` refetches like other writes.
  */
 export function useCreateCharacter(token: string) {
   const qc = useQueryClient()
   return useMutation<string, CompanionError, { data: CharacterData; playerName: string }>({
     mutationFn: ({ data, playerName }) =>
-      call(() => supabase.rpc('companion_create_character', { p_token: token, p_data: data as unknown as Json, p_player_name: playerName })),
-    onSuccess: async (id) => {
-      rememberCharacter(token, id)
-      await qc.invalidateQueries({ queryKey: companionKeys.one(token) })
-    },
+      call(() => supabase.rpc('companion_register', { p_token: token, p_data: data as unknown as Json, p_player_name: playerName })),
+
     onError: (e) => {
       if (e.code === 'link_invalid') {
         forgetCharacter(token)
@@ -446,8 +440,8 @@ export function useCreateCharacter(token: string) {
 
 // ------------------------------------------------------------------ items
 
-function patchItem(view: CompanionView, id: string, uses: number, updatedAt?: string): CompanionView {
-  return { ...view, items: view.items.map((i) => (i.id === id ? { ...i, uses, ...(updatedAt === undefined ? {} : { updatedAt }) } : i)) }
+function patchItem(view: CompanionView, id: string, uses: number): CompanionView {
+  return { ...view, items: view.items.map((i) => (i.id === id ? { ...i, uses } : i)) }
 }
 
 // Uses of an item this phone has sent and not heard back about.
@@ -558,87 +552,35 @@ export function useRollDice(token: string) {
 
 // ------------------------------------------------------------------ live
 
-/** A phone's clock may run a little behind the server's: a payload stamped further ahead is not the server's. */
-export const HINT_SKEW_MS = 2 * 60_000
-
-/**
- * A `points` broadcast applied to the view, for display only, or null when it is to be ignored. The
- * topic is public, so nothing in the payload is trusted: values are clamped, the investigator is
- * marked `hinted` (taps then read the server instead of building on these values), and a payload
- * stamped later than now plus a small skew is dropped, or it would hide every real one after it.
- */
-export function applyPointsHint(view: CompanionView, payload: unknown, now: number, taps?: Taps): CompanionView | null {
-  if (!payload || typeof payload !== 'object') return null
-  const row = asPointsRow(payload as Record<string, unknown>)
-  if (!row) return null
-  // Echoes of our own taps in flight would undo the taps made since: the refetch after the last one settles it.
-  if (row.source === 'phone' && taps) return null
-  const member = view.party.find((m) => m.id === row.characterId)
-  if (!member) return null
-  const stamp = Date.parse(row.updatedAt)
-  if (!(stamp <= now + HINT_SKEW_MS)) return null
-  const current = view.points.find((p) => p.characterId === row.characterId)
-  if (current?.updatedAt && stamp < Date.parse(current.updatedAt)) return null
-  // A keeper change arriving mid-taps keeps what the tapped fields show (it may predate them).
-  const next = patchPoints(view, { ...row, ...clampPoints(row, member.data.hp ?? 10), ...taps?.shown })
-  return next.hinted.includes(row.characterId) ? next : { ...next, hinted: [...next.hinted, row.characterId] }
-}
-
-/** What the channel's `points` handler does with a payload. */
-export function receivePoints(qc: QueryClient, token: string, payload: unknown, now = Date.now()): void {
+// Realtime topics are public. Ignore payloads entirely, including those
+// from older clients. Every resulting read is scoped by the grant token.
+export function receivePoints(qc: QueryClient, token: string, _event?: unknown): void {
   const key = companionKeys.one(token)
   const view = qc.getQueryData<CompanionView>(key)
-  if (!view || !payload || typeof payload !== 'object') return
-  const taps = tapBook.get(tapKey(token, String((payload as { characterId?: unknown }).characterId)))
-  const next = applyPointsHint(view, payload, now, taps)
-  if (!next) return
-  // Taps already queued were counted on older values: the next one reads the server first.
-  if (taps) taps.unsure = true
-  qc.setQueryData<CompanionView>(key, next)
+  if (view) {
+    const hinted = view.party.map((m) => m.id)
+    for (const id of hinted) {
+      const taps = tapBook.get(tapKey(token, id))
+      if (taps) taps.unsure = true
+    }
+    qc.setQueryData<CompanionView>(key, { ...view, hinted })
+  }
+  void qc.invalidateQueries({ queryKey: key })
 }
 
-/**
- * An `items` broadcast: the view with the item's new count when the hint carries one for a card this
- * phone knows (the server sends `{ characterId, itemId, uses, updatedAt }` when only the uses changed),
- * 'refetch' for anything else (a card given, taken, edited, or a hint it cannot place), null to ignore
- * it (older than what is shown, or `busy`: the echo of uses this phone is still sending). The topic is
- * public: the count is clamped to the card and only shown, uses are spent with a delta the server applies.
- */
-export function applyItemHint(view: CompanionView, payload: unknown, now: number, busy: boolean): CompanionView | 'refetch' | null {
-  if (!payload || typeof payload !== 'object') return 'refetch'
-  const p = payload as Record<string, unknown>
-  const item = typeof p.itemId === 'string' ? view.items.find((i) => i.id === p.itemId) : undefined
-  if (!item || item.characterId !== p.characterId || item.uses === null) return 'refetch'
-  if (typeof p.uses !== 'number' || !Number.isInteger(p.uses)) return 'refetch'
-  const uses = clampUses(item.card, p.uses)
-  const stamp = typeof p.updatedAt === 'string' ? Date.parse(p.updatedAt) : NaN
-  if (uses === null || !(stamp <= now + HINT_SKEW_MS)) return 'refetch'
-  if (busy) return null
-  if (item.updatedAt && stamp < Date.parse(item.updatedAt)) return null
-  return patchItem(view, item.id, uses, p.updatedAt as string)
-}
-
-/** What the channel's `items` handler does with a payload. */
-export function receiveItems(qc: QueryClient, token: string, payload: unknown, now = Date.now()): void {
+export function receiveItems(qc: QueryClient, token: string, _event?: unknown): void {
   const key = companionKeys.one(token)
   const view = qc.getQueryData<CompanionView>(key)
-  const itemId = payload && typeof payload === 'object' ? (payload as { itemId?: unknown }).itemId : undefined
-  const next = view ? applyItemHint(view, payload, now, typeof itemId === 'string' && itemTaps.has(itemKey(token, itemId))) : 'refetch'
-  if (next === 'refetch') void qc.invalidateQueries({ queryKey: key })
-  else if (next) qc.setQueryData<CompanionView>(key, next)
+  // The last queued use already refetches the whole grant.
+  if (!view?.items.some((item) => itemTaps.has(itemKey(token, item.id))))
+    void qc.invalidateQueries({ queryKey: key })
 }
 
-/**
- * Listens to the game's channel: `points` (keeper or phone) are shown at once but never written back
- * (`applyPointsHint`: anyone with a link can send on this public topic), a use spent on an item is
- * shown from its hint (`applyItemHint`), `notes`, `member`, `photo` and other `items` hints refetch. Returns true while subscribed (the "live" badge).
- * A revoke sends `rotate` on the old topic before moving the game: refetching gives a still-valid
- * link the new channel (this hook resubscribes) and a revoked one the invalid-link state.
- */
 /** The table's read (src/companion/table.ts), when one is mounted: read again, giving up a read under way. */
 const tableHint = (qc: QueryClient, token: string) =>
   void qc.invalidateQueries({ queryKey: companionKeys.table(token) }, { cancelRefetch: true })
 
+/** Topics are per grant. Treat all public broadcasts as invalidations, never as sheet data. */
 export function useCompanionLive(token: string, channel: string | undefined): boolean {
   const qc = useQueryClient()
   const [live, setLive] = useState(false)
@@ -647,11 +589,11 @@ export function useCompanionLive(token: string, channel: string | undefined): bo
     const key = companionKeys.one(token)
     const ch = supabase
       .channel(`companion:${channel}`)
-      .on('broadcast', { event: 'points' }, ({ payload }) => receivePoints(qc, token, payload))
+      .on('broadcast', { event: 'points' }, receivePoints.bind(null, qc, token))
       .on('broadcast', { event: 'notes' }, () => void qc.invalidateQueries({ queryKey: key }))
       .on('broadcast', { event: 'member' }, () => void qc.invalidateQueries({ queryKey: key }))
       .on('broadcast', { event: 'photo' }, () => void qc.invalidateQueries({ queryKey: key }))
-      .on('broadcast', { event: 'items' }, ({ payload }) => receiveItems(qc, token, payload))
+      .on('broadcast', { event: 'items' }, receiveItems.bind(null, qc, token))
       .on('broadcast', { event: 'rotate' }, () => void qc.invalidateQueries({ queryKey: key }))
       // The table around the sheet (a computer): hints to read companion_table again.
       .on('broadcast', { event: 'screen' }, () => tableHint(qc, token))

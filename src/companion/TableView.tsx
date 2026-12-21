@@ -19,8 +19,8 @@ import { SkinToggle } from '@/theme/Masthead'
 import { StoryText } from '@/tools/scenarios/StoryText'
 import '@/items/items.css'
 import { RollDialog, type RollTarget } from './Dice'
-import { rollMessage, type TableRoll } from './rolls'
-import { ChangeLink, StatTiles, type SheetContext } from './SheetPage'
+import { rollMessage } from './rolls'
+import { StatTiles, type SheetContext } from './SheetPage'
 import { useTable, useTableSound, type TableDocument, type TableView as Table } from './table'
 
 /** What the décor shows before the keeper's game has set a scene. */
@@ -111,15 +111,17 @@ function DocumentList({ documents, onOpen, big }: { documents: TableDocument[]; 
 }
 
 /** Everyone's last rolls, the keeper's for an investigator included. */
-function RollList({ rolls, names }: { rolls: TableRoll[]; names: Map<string, string> }) {
+function RollList({ rolls, names }: { rolls: Table['rolls']; names: Map<string, string> }) {
   const t = useT()
-  const shown = rolls.filter((r) => names.has(r.characterId)).slice(0, ROLLS_SHOWN)
+  const shown = rolls.filter((r) => !('characterId' in r) || names.has(r.characterId)).slice(0, ROLLS_SHOWN)
   if (!shown.length) return <p className="font-serif text-base text-muted-foreground italic">{t('Aucun jet pour l’instant.')}</p>
   return (
     <ul aria-live="polite">
       {shown.map((r) => {
-        const { title, text } = rollMessage(t, r, names.get(r.characterId) ?? '')
-        const failed = r.kind === 'check' && r.level === 'failure'
+        const { title, text } = 'characterId' in r
+          ? rollMessage(t, r, names.get(r.characterId) ?? '')
+          : { title: t('Jet'), text: String(r.result) }
+        const failed = 'level' in r && r.kind === 'check' && r.level === 'failure'
         return (
           <li key={r.id} data-roll={r.kind} className="border-b border-border py-1.5 last:border-b-0">
             <p className="text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
@@ -149,6 +151,28 @@ function shownDocument(table: Table | undefined): TableDocument | null {
   const image = h.image?.url
   if (!h.text && !image) return null
   return { id: `screen:${h.key}`, key: h.key, title: h.title, ...(h.text ? { text: h.text } : {}), ...(image ? { image } : {}), createdAt: '' }
+}
+
+/** A table invitation never needs a character, even on a phone. */
+export function SharedTable({ token }: { token: string }) {
+  const t = useT()
+  const table = useTable(token, true).data
+  const [reading, setReading] = useState<TableDocument | null>(null)
+  const pushed = shownDocument(table)
+  const documents = table?.documents ?? []
+  const place = placeName(t, table ? shownScene(table.screen) : null)
+  return <>
+    {place && <h2 className="font-heading text-xl">{place}</h2>}
+    <Box className="flex flex-col gap-2 p-4">
+      <h2 className="eyebrow">{t('Documents')}</h2>
+      <DocumentList documents={pushed ? [pushed, ...documents.filter((d) => d.key !== pushed.key)] : documents} onOpen={setReading} />
+    </Box>
+    <Box className="flex flex-col gap-2 p-4">
+      <h2 className="eyebrow">{t('Jets de la table')}</h2>
+      <RollList rolls={table?.rolls ?? []} names={new Map()} />
+    </Box>
+    <DocumentDialog doc={reading} onClose={() => setReading(null)} />
+  </>
 }
 
 export function TableView({ ctx, onPhoto }: { ctx: SheetContext; onPhoto: () => void }) {
@@ -336,7 +360,6 @@ export function TableView({ ctx, onPhoto }: { ctx: SheetContext; onPhoto: () => 
               {sound ? t('Ambiance sonore : oui') : t('Ambiance sonore : non')}
             </Button>
             <SkinToggle />
-            {!view.focus && <ChangeLink token={token} />}
           </div>
         </DialogContent>
       </Dialog>

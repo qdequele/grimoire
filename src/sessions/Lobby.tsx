@@ -27,7 +27,7 @@ export function OpenRoom({
           )}
         </p>
         <p className="text-muted-foreground">
-          {t('Les anciens liens de table restent actifs. Ils ne donnent pas accès aux apartés de cette séance.')}
+          {t('Le lien de table montre les documents et les jets publics. Attribuer une place révoque le lien personnel de cet investigateur.')}
         </p>
         <p>{t('Convenez d’un signal de pause à voix haute. Le bouton de pause ne montre aucun nom.')}</p>
       </Section>

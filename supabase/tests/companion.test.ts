@@ -137,9 +137,9 @@ async function newGame(user: User, characters: Array<Record<string, Json>>) {
   return { gameId: game.id, ids }
 }
 
-async function link(user: User, gameId: string, characterId?: string) {
+async function link(user: User, gameId: string, characterId?: string, allowCreation = false) {
   const { data, error } = await user.client
-    .from('table_links').insert({ game_id: gameId, character_id: characterId ?? null }).select('id, token').single()
+    .from('table_links').insert({ game_id: gameId, character_id: characterId ?? null, allow_creation: allowCreation }).select('id, token').single()
   if (error) throw error
   return data
 }
@@ -154,7 +154,7 @@ interface Opened {
 }
 
 describe('companion RPCs (anonymous)', () => {
-  it('opening a table link returns the party, its points and notes, without creation data', async () => {
+  it('a table link returns only shared information and cannot create by default', async () => {
     const g = await newGame(alice, [
       { name: 'One', hp: 12, creation: { secret: true } },
       { name: 'Two' },
@@ -169,16 +169,20 @@ describe('companion RPCs (anonymous)', () => {
     expect(o.game.id).toBe(g.gameId)
     expect(o.game.title).toBe('Companion test')
     expect(o.focus).toBeNull()
-    expect(o.canCreate).toBe(true)
-    expect(o.party.map((p) => p.id).sort()).toEqual([...g.ids].sort())
-    for (const p of o.party) expect(p.data).not.toHaveProperty('creation')
-    expect(o.points).toHaveLength(1)
-    expect(o.points[0]).toMatchObject({ characterId: g.ids[0], pv: 9, san: 50, chance: 40, pm: 8, checks: [], source: 'keeper' })
-    expect(o.notes).toHaveLength(1)
-    expect(o.notes[0]).toMatchObject({ characterId: g.ids[1], body: 'A clue' })
+    expect(o).toMatchObject({ canCreate: false, party: [], notes: [], points: [], items: [] })
+    expect((await anon.rpc('companion_create_character', { p_token: l.token, p_data: { name: 'Blocked' }, p_player_name: '' })).error?.message).toContain('not_in_game')
+
+    const own = await link(alice, g.gameId, g.ids[0])
+    const sheet = (await anon.rpc('companion_open', { p_token: own.token })).data as unknown as Opened
+    expect(sheet.game.channel).not.toBe(o.game.channel)
+    expect(sheet.party.map((p) => p.id)).toEqual([g.ids[0]])
+    expect(sheet.party[0].data).not.toHaveProperty('creation')
+    expect(sheet.notes).toEqual([])
+    expect(sheet.points).toHaveLength(1)
+    expect(sheet.points[0]).toMatchObject({ characterId: g.ids[0], pv: 9, san: 50, chance: 40, pm: 8, checks: [], source: 'keeper' })
   })
 
-  it('a personal link focuses its investigator but still lists the party', async () => {
+  it('a personal link focuses only its investigator', async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
     const l = await link(alice, g.gameId, g.ids[1])
     const { data, error } = await anon.rpc('companion_open', { p_token: l.token })
@@ -186,7 +190,7 @@ describe('companion RPCs (anonymous)', () => {
     const o = data as unknown as Opened
     expect(o.focus).toBe(g.ids[1])
     expect(o.canCreate).toBe(false)
-    expect(o.party).toHaveLength(2)
+    expect(o.party.map((p) => p.id)).toEqual([g.ids[1]])
   })
 
   it('a revoked link, or a deleted game, gives link_invalid', async () => {
@@ -207,7 +211,7 @@ describe('companion RPCs (anonymous)', () => {
     const g = await newGame(alice, [{ name: 'One' }])
     const other = await newGame(alice, [{ name: 'Other' }])
     const l = await link(alice, g.gameId)
-    const pts = await anon.rpc('companion_set_point', { p_token: l.token, p_character: other.ids[0], p_field: 'pm', p_value: 1 })
+    const pts = await anon.rpc('companion_set_point', { p_expected: 10, p_token: l.token, p_character: other.ids[0], p_field: 'pm', p_value: 1 })
     expect(pts.error?.message).toContain('not_in_game')
     const note = await anon.rpc('companion_add_note', { p_token: l.token, p_character: other.ids[0], p_body: 'x' })
     expect(note.error?.message).toContain('not_in_game')
@@ -218,7 +222,7 @@ describe('companion RPCs (anonymous)', () => {
   it("a personal link can't write to another party member", async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
     const l = await link(alice, g.gameId, g.ids[0])
-    const pts = await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[1], p_field: 'pm', p_value: 1 })
+    const pts = await anon.rpc('companion_set_point', { p_expected: 10, p_token: l.token, p_character: g.ids[1], p_field: 'pm', p_value: 1 })
     expect(pts.error?.message).toContain('not_in_game')
     const note = await anon.rpc('companion_add_note', { p_token: l.token, p_character: g.ids[1], p_body: 'x' })
     expect(note.error?.message).toContain('not_in_game')
@@ -229,9 +233,9 @@ describe('companion RPCs (anonymous)', () => {
 
   it('set_point writes one field and keeps a keeper change made in the meantime', async () => {
     const g = await newGame(alice, [{ name: 'One', hp: 11, progress: { san: 52 } }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const set = (p_field: string, p_value: number) =>
-      anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[0], p_field, p_value })
+      anon.rpc('companion_set_point', { p_expected: p_field === 'san' ? 52 : 50, p_token: l.token, p_character: g.ids[0], p_field, p_value })
     const row = async () =>
       (await alice.client.from('game_points').select('*').eq('game_id', g.gameId).eq('character_id', g.ids[0]).single()).data!
 
@@ -250,9 +254,9 @@ describe('companion RPCs (anonymous)', () => {
 
   it('set_point refuses unknown fields and out-of-bounds values', async () => {
     const g = await newGame(alice, [{ name: 'One', hp: 12 }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const set = (p_field: string, p_value: number) =>
-      anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[0], p_field, p_value })
+      anon.rpc('companion_set_point', { p_expected: p_field === 'pv' ? 12 : 50, p_token: l.token, p_character: g.ids[0], p_field, p_value })
     expect((await set('checks', 1)).error?.message).toContain('bad_value')
     expect((await set('PV', 1)).error?.message).toContain('bad_value')
     expect((await set('pv', 12)).error).toBeNull()
@@ -267,7 +271,7 @@ describe('companion RPCs (anonymous)', () => {
   it('set_point: a personal link writes only its investigator, a revoked one nothing', async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
     const l = await link(alice, g.gameId, g.ids[0])
-    const set = (p_character: string) => anon.rpc('companion_set_point', { p_token: l.token, p_character, p_field: 'pm', p_value: 3 })
+    const set = (p_character: string) => anon.rpc('companion_set_point', { p_expected: 10, p_token: l.token, p_character, p_field: 'pm', p_value: 3 })
     expect((await set(g.ids[1])).error?.message).toContain('not_in_game')
     expect((await set(g.ids[0])).error).toBeNull()
     await alice.client.rpc('revoke_table_link', { p_link: l.id })
@@ -276,20 +280,20 @@ describe('companion RPCs (anonymous)', () => {
 
   it('a deleted investigator disappears from the companion', async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     await alice.client.from('characters').delete().eq('id', g.ids[1])
     const o = (await anon.rpc('companion_open', { p_token: l.token })).data as unknown as Opened
     expect(o.party.map((p) => p.id)).toEqual([g.ids[0]])
-    const pts = await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[1], p_field: 'pm', p_value: 1 })
+    const pts = await anon.rpc('companion_set_point', { p_expected: 10, p_token: l.token, p_character: g.ids[1], p_field: 'pm', p_value: 1 })
     expect(pts.error?.message).toContain('not_in_game')
   })
 
   it('phone points are stored with source phone and update persisted SAN', async () => {
     const g = await newGame(alice, [{ name: 'One', hp: 10, progress: { san: 60, other: 1 } }, { name: 'Two' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     await alice.client.from('game_points').insert({ game_id: g.gameId, character_id: g.ids[0], pv: 10, san: 60, chance: 40, pm: 8, checks: ['Fouiller'], source: 'keeper' })
     for (const [p_field, p_value] of [['pv', 7], ['san', 44], ['chance', 30], ['pm', 5]] as const) {
-      const { error } = await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[0], p_field, p_value })
+      const { error } = await anon.rpc('companion_set_point', { p_expected: ({ pv: 10, san: 60, chance: 40, pm: 8 })[p_field], p_token: l.token, p_character: g.ids[0], p_field, p_value })
       expect(error).toBeNull()
     }
     const row = (await alice.client.from('game_points').select('*').eq('game_id', g.gameId).eq('character_id', g.ids[0]).single()).data!
@@ -297,7 +301,8 @@ describe('companion RPCs (anonymous)', () => {
     const ch = (await alice.client.from('characters').select('data').eq('id', g.ids[0]).single()).data!.data as { progress: Record<string, unknown> }
     expect(ch.progress).toEqual({ san: 44, other: 1 })
     // No progress yet: none is invented; a missing points row is created.
-    expect((await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[1], p_field: 'san', p_value: 20 })).error).toBeNull()
+    const second = await link(alice, g.gameId, g.ids[1])
+    expect((await anon.rpc('companion_set_point', { p_expected: 50, p_token: second.token, p_character: g.ids[1], p_field: 'san', p_value: 20 })).error).toBeNull()
     const two = (await alice.client.from('characters').select('data').eq('id', g.ids[1]).single()).data!.data as Record<string, unknown>
     expect(two).not.toHaveProperty('progress')
     const row2 = (await alice.client.from('game_points').select('source').eq('character_id', g.ids[1]).single()).data!
@@ -364,14 +369,14 @@ describe('companion: create an investigator and broadcast', () => {
   // reader may still be starting. Probe a separate game before the one-shot assertions.
   beforeAll(async () => {
     const g = await newGame(alice, [{ name: 'Ready' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const { data } = await alice.client.from('games').select('channel').eq('id', g.gameId).single()
     let ready = false
     const off = await listen(data!.channel, 'points', () => { ready = true })
     try {
       for (let i = 0; i < 30 && !ready; i++) {
         const { error } = await anon.rpc('companion_set_point', {
-          p_token: l.token, p_character: g.ids[0], p_field: 'pv', p_value: 8 + i % 2,
+          p_expected: i === 0 ? 10 : 9 - i % 2, p_token: l.token, p_character: g.ids[0], p_field: 'pv', p_value: 8 + i % 2,
         })
         if (error) throw error
         await new Promise((resolve) => setTimeout(resolve, 400))
@@ -382,14 +387,17 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('a player creates an investigator that joins the game', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
-    const { data, error } = await anon.rpc('companion_create_character', {
+    const l = await link(alice, g.gameId, undefined, true)
+    const { data, error } = await anon.rpc('companion_register', {
       p_token: l.token,
       p_data: { name: 'Newcomer', hp: 11, san: 55, luck: 45, mp: 9 },
       p_player_name: 'Zoé',
     })
     expect(error).toBeNull()
-    const id = data as unknown as string
+    const registered = (await anon.rpc('companion_open', { p_token: data! })).data as unknown as Opened
+    const id = registered.focus!
+    expect(registered.party.map((member) => member.id)).toEqual([id])
+    expect(registered.canCreate).toBe(false)
     expect(id).toEqual(expect.any(String))
 
     const game = (await alice.client.from('games').select('state').eq('id', g.gameId).single()).data!
@@ -413,14 +421,14 @@ describe('companion: create an investigator and broadcast', () => {
     const dc = (await alice.client.from('characters').select('player_id').eq('id', d.data as unknown as string).single()).data!
     expect(dc.player_id).toBeNull()
 
-    // The new investigator shows up when the link is opened.
+    // The creation link itself still discloses no sheets.
     const o = (await anon.rpc('companion_open', { p_token: l.token })).data as unknown as Opened
-    expect(o.party.map((p) => p.id)).toContain(id)
+    expect(o.party).toEqual([])
   })
 
   it("the player's typed name reuses the keeper's player, case-insensitively", async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const lea = await alice.client.from('players').insert({ name: 'Léa' }).select('id').single()
     expect(lea.error).toBeNull()
     const before = (await alice.client.from('players').select('id')).data!.length
@@ -438,7 +446,7 @@ describe('companion: create an investigator and broadcast', () => {
     const personal = await link(alice, g.gameId, g.ids[0])
     const r = await anon.rpc('companion_create_character', { p_token: personal.token, p_data: { name: 'X' }, p_player_name: '' })
     expect(r.error?.message).toContain('not_in_game')
-    const table = await link(alice, g.gameId)
+    const table = await link(alice, g.gameId, undefined, true)
     for (const p_data of [{ name: '  ' }, {}, [], 'x'] as Json[]) {
       const bad = await anon.rpc('companion_create_character', { p_token: table.token, p_data, p_player_name: '' })
       expect(bad.error?.message).toContain('bad_value')
@@ -453,7 +461,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('a hostile or malformed sheet is refused before it reaches the account', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const create = (p_data: Json) => anon.rpc('companion_create_character', { p_token: l.token, p_data, p_player_name: '' })
     const hostile: Json[] = [
       { name: 'X', characteristics: { DEX: '<img src=x onerror=1>' } },
@@ -509,7 +517,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it("the wizard's state (`creation`) is checked field by field, like the sheet", async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const create = (creation: Json) => anon.rpc('companion_create_character', { p_token: l.token, p_data: { name: 'X', creation }, p_player_name: '' })
     const picked = { occupationSkills: ['art-craft'] }
     const hostile: Json[] = [
@@ -587,7 +595,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('skill keys must have the app shape, and names carry no HTML characters', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const create = (p_data: Json, p_player_name = '') => anon.rpc('companion_create_character', { p_token: l.token, p_data, p_player_name })
     const hostileKeys = [
       '<img src=x onerror="window.__xss=1">', 'spot<b>', 'art-craft:<i>x</i>', 'art-craft:a&b', 'art-craft:"q"',
@@ -609,7 +617,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('texts are accepted at their length limit and refused one character over', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const create = (p_data: Json, p_player_name = '') => anon.rpc('companion_create_character', { p_token: l.token, p_data, p_player_name })
     const a = (n: number) => 'a'.repeat(n)
     const key = (n: number) => `art-craft:${a(n - 'art-craft:'.length)}`
@@ -633,9 +641,9 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('set_point reads a hand-edited sheet without failing', async () => {
     const g = await newGame(alice, [{ name: 'Text hp', hp: '12' }, { name: 'Half hp', hp: 11.5, luck: 'x' }])
-    const l = await link(alice, g.gameId)
+    const links = await Promise.all(g.ids.map((id) => link(alice, g.gameId, id)))
     const set = (p_character: string, p_value: number) =>
-      anon.rpc('companion_set_point', { p_token: l.token, p_character, p_field: 'pv', p_value })
+      anon.rpc('companion_set_point', { p_expected: p_character === g.ids[0] ? 10 : 11, p_token: links[g.ids.indexOf(p_character)].token, p_character, p_field: 'pv', p_value })
     // Not a number: the default maximum (10).
     expect((await set(g.ids[0], 10)).error).toBeNull()
     expect((await set(g.ids[0], 11)).error?.message).toContain('bad_value')
@@ -648,7 +656,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('the whole-row companion_set_points is gone', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const args = { p_token: l.token, p_character: g.ids[0], p_pv: 1, p_san: 1, p_chance: 1, p_pm: 1 }
     const r = await anon.rpc('companion_set_points' as 'companion_set_point', args as never)
     expect(r.error?.code).toBe('PGRST202')
@@ -656,7 +664,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('a 13th investigator is refused', async () => {
     const g = await newGame(alice, Array.from({ length: 12 }, (_, i) => ({ name: `I${i}` })))
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const r = await anon.rpc('companion_create_character', { p_token: l.token, p_data: { name: 'Late' }, p_player_name: '' })
     expect(r.error?.message).toContain('party_full')
   })
@@ -668,12 +676,12 @@ describe('companion: create an investigator and broadcast', () => {
 
   it("points changes are broadcast on the game's topic", async () => {
     const g = await newGame(alice, [{ name: 'One', hp: 12 }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const channel = (await alice.client.from('games').select('channel').eq('id', g.gameId).single()).data!.channel
     const payload = await waitFor<Record<string, unknown>>(
       (resolve) => listen(channel, 'points', (p) => resolve(p as Record<string, unknown>)),
       async () => {
-        const { error } = await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[0], p_field: 'pv', p_value: 7 })
+        const { error } = await anon.rpc('companion_set_point', { p_expected: 12, p_token: l.token, p_character: g.ids[0], p_field: 'pv', p_value: 7 })
         expect(error).toBeNull()
       },
     )
@@ -683,7 +691,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it('notes and new members are broadcast too', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const channel = (await alice.client.from('games').select('channel').eq('id', g.gameId).single()).data!.channel
     const note = await waitFor<Record<string, unknown>>(
       (resolve) => listen(channel, 'notes', (p) => resolve(p as Record<string, unknown>)),
@@ -695,10 +703,11 @@ describe('companion: create an investigator and broadcast', () => {
     expect(note).toMatchObject({ characterId: g.ids[0] })
 
     let created = ''
+    const creation = await link(alice, g.gameId, undefined, true)
     const member = await waitFor<Record<string, unknown>>(
       (resolve) => listen(channel, 'member', (p) => resolve(p as Record<string, unknown>)),
       async () => {
-        const { data, error } = await anon.rpc('companion_create_character', { p_token: l.token, p_data: { name: 'Live' }, p_player_name: '' })
+        const { data, error } = await anon.rpc('companion_create_character', { p_token: creation.token, p_data: { name: 'Live' }, p_player_name: '' })
         expect(error).toBeNull()
         created = data as unknown as string
       },
@@ -736,7 +745,7 @@ describe('companion: create an investigator and broadcast', () => {
 
   it("notes pings don't leak to another keeper's game that lists the character", async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const { data: st } = await bob.client.from('stories').select('id').limit(1).single()
     const bobGame = await bob.client
       .from('games').insert({ story_id: st!.id, state: { party: [{ characterId: g.ids[0] }] } }).select('channel').single()
@@ -771,7 +780,7 @@ describe('companion: keeper saves', () => {
   it("saving the engine's state keeps investigators who joined from a phone, unless removed", async () => {
     const g = await newGame(alice, [{ name: 'A' }])
     const [A] = g.ids
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, undefined, true)
     const { data, error } = await anon.rpc('companion_create_character', { p_token: l.token, p_data: { name: 'B' }, p_player_name: '' })
     expect(error).toBeNull()
     const B = data as unknown as string
@@ -784,18 +793,20 @@ describe('companion: keeper saves', () => {
     const saved = (await alice.client.from('games').select('state').eq('id', g.gameId).single()).data!.state
     expect(saved).toMatchObject({ scene: 'start', done: ['x'], legacy: { v: 1 } })
     // B still reaches the game from the phone.
-    expect((await anon.rpc('companion_set_point', { p_token: l.token, p_character: B, p_field: 'pv', p_value: 5 })).error).toBeNull()
+    const personal = await link(alice, g.gameId, B)
+    expect((await anon.rpc('companion_set_point', { p_expected: 10, p_token: personal.token, p_character: B, p_field: 'pv', p_value: 5 })).error).toBeNull()
 
     // Removed by the keeper in the engine: gone.
-    const s2 = await alice.client.rpc('save_game_state', { p_game: g.gameId, p_state: engineState, p_removed: [B] })
+    const s2 = await alice.client.rpc('save_game_state', { p_game: g.gameId, p_state: { ...engineState, playRevision: s1.data }, p_removed: [B] })
     expect(s2.error).toBeNull()
     expect(await partyOf(g.gameId)).toEqual([A])
+    expect((await anon.rpc('companion_open', { p_token: personal.token })).error?.message).toContain('link_invalid')
   })
 
   it("a save is stamped with the server's time, after the points written before it", async () => {
     const g = await newGame(alice, [{ name: 'A' }])
-    const l = await link(alice, g.gameId)
-    expect((await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[0], p_field: 'pm', p_value: 3 })).error).toBeNull()
+    const l = await link(alice, g.gameId, g.ids[0])
+    expect((await anon.rpc('companion_set_point', { p_expected: 10, p_token: l.token, p_character: g.ids[0], p_field: 'pm', p_value: 3 })).error).toBeNull()
     const s = await alice.client.rpc('save_game_state', { p_game: g.gameId, p_state: { party: [{ characterId: g.ids[0] }], serverSavedAt: 1 }, p_removed: [] })
     expect(s.error).toBeNull()
     const state = (await alice.client.from('games').select('state').eq('id', g.gameId).single()).data!.state as { serverSavedAt: number }
@@ -828,7 +839,7 @@ describe('companion: dice rolls', () => {
 
   it('a check is rolled by the server, kept for the keeper only, and announced on the topic', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     let roll: Record<string, unknown> = {}
     const hint = await waitFor<Record<string, unknown>>(
       async (resolve) => listen(await channelOf(g.gameId), 'roll', (p) => resolve(p as Record<string, unknown>)),
@@ -857,7 +868,7 @@ describe('companion: dice rolls', () => {
 
   it('penalty dice keep the highest; results stay within 1..100', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     for (let i = 0; i < 15; i++) {
       const { data, error } = await anon.rpc('companion_roll_check', {
         p_token: l.token, p_character: g.ids[0], p_subject: 'char:POW', p_target: 50, p_net: -2,
@@ -874,7 +885,7 @@ describe('companion: dice rolls', () => {
 
   it('free dice: count × sides + modifier', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     for (const sides of [3, 6, 20]) {
       const { data, error } = await anon.rpc('companion_roll_dice', {
         p_token: l.token, p_character: g.ids[0], p_count: 3, p_sides: sides, p_modifier: -1,
@@ -892,8 +903,7 @@ describe('companion: dice rolls', () => {
   it('refuses bad values, other investigators and revoked links', async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
     const other = await newGame(bob, [{ name: 'Elsewhere' }])
-    const l = await link(alice, g.gameId)
-    const personal = await link(alice, g.gameId, g.ids[0])
+    const l = await link(alice, g.gameId, g.ids[0])
     const check = (over: Record<string, unknown>) =>
       anon.rpc('companion_roll_check', {
         p_token: l.token, p_character: g.ids[0], p_subject: 'san', p_target: 50, p_net: 0, ...over,
@@ -903,8 +913,8 @@ describe('companion: dice rolls', () => {
       { p_target: -1 }, { p_target: 201 }, { p_net: 3 }, { p_net: -3 },
     ]) expect((await check(bad)).error?.message).toContain('bad_value')
     expect((await check({ p_character: other.ids[0] })).error?.message).toContain('not_in_game')
-    expect((await check({ p_token: personal.token, p_character: g.ids[1] })).error?.message).toContain('not_in_game')
-    expect((await check({ p_token: personal.token })).error).toBeNull()
+    expect((await check({ p_token: l.token, p_character: g.ids[1] })).error?.message).toContain('not_in_game')
+    expect((await check({ p_token: l.token })).error).toBeNull()
 
     const dice = (over: Record<string, unknown>) =>
       anon.rpc('companion_roll_dice', {
@@ -920,7 +930,7 @@ describe('companion: dice rolls', () => {
 
   it('keeps the 100 newest rolls of a game', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     for (let i = 0; i < 103; i++) {
       const { error } = await anon.rpc('companion_roll_dice', { p_token: l.token, p_character: g.ids[0], p_count: 1, p_sides: 6, p_modifier: 0 })
       expect(error).toBeNull()
@@ -947,11 +957,11 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2w=='
 describe('companion: investigator photos', () => {
   it('a phone sets and removes a photo; companion_open returns it', async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[1])
     expect((await anon.rpc('companion_set_photo', { p_token: l.token, p_character: g.ids[1], p_photo: JPEG })).error).toBeNull()
     const opened = (await anon.rpc('companion_open', { p_token: l.token })).data as unknown as { party: Array<{ id: string; photo: string | null }> }
     expect(opened.party.find((p) => p.id === g.ids[1])?.photo).toBe(JPEG)
-    expect(opened.party.find((p) => p.id === g.ids[0])?.photo).toBeNull()
+    expect(opened.party.find((p) => p.id === g.ids[0])).toBeUndefined()
     // The keeper reads it with the investigator.
     expect((await alice.client.from('characters').select('photo').eq('id', g.ids[1]).single()).data?.photo).toBe(JPEG)
 
@@ -961,7 +971,7 @@ describe('companion: investigator photos', () => {
 
   it('anything but a small base64 image is refused, from a phone or the keeper', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const bad = [
       'https://example.com/me.jpg',
       'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
@@ -993,7 +1003,7 @@ describe('companion: investigator photos', () => {
 
   it("a photo change is broadcast on the game's topic", async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const channel = (await alice.client.from('games').select('channel').eq('id', g.gameId).single()).data!.channel
     const payload = await waitFor<Record<string, unknown>>(
       (resolve) => listen(channel, 'photo', (p) => resolve(p as Record<string, unknown>)),
@@ -1013,7 +1023,7 @@ describe('companion: items', () => {
   const give = (characterId: string, card: Json, uses: number | null) =>
     alice.client.from('character_items').insert({ character_id: characterId, card, uses }).select('id').single()
 
-  it('the keeper gives cards; only they read them; companion_open lists the party members\'', async () => {
+  it('the keeper gives cards and a personal link lists only its investigator’s cards', async () => {
     const g = await newGame(alice, [{ name: 'One' }, { name: 'Two' }])
     const gun = await give(g.ids[0], revolver, 6)
     expect(gun.error).toBeNull()
@@ -1022,9 +1032,9 @@ describe('companion: items', () => {
     // Not on someone else's investigator.
     expect((await alice.client.from('character_items').insert({ character_id: b.characterId, card: rope })).error).not.toBeNull()
 
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const opened = (await anon.rpc('companion_open', { p_token: l.token })).data as unknown as { items: Array<{ id: string; characterId: string; uses: number | null; card: { name: string } }> }
-    expect(opened.items).toHaveLength(2)
+    expect(opened.items).toHaveLength(1)
     expect(opened.items.find((i) => i.id === gun.data!.id)).toMatchObject({ characterId: g.ids[0], uses: 6, card: { name: 'Revolver' } })
   })
 
@@ -1073,7 +1083,7 @@ describe('companion: items', () => {
     const small = (await give(g.ids[0], box, 3)).data!.id
     const big = (await give(g.ids[0], box, 12)).data!.id
     const other = (await give(g.ids[0], { name: 'Shells', kind: 'ammo', uses: 10, ammo: '12' }, 10)).data!.id
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     expect((await anon.rpc('companion_reload_item', { p_token: l.token, p_weapon: gun })).data).toBe(5)
     const rows = (await alice.client.from('character_items').select('id, uses')).data!
     const usesOf = (id: string) => rows.find((r) => r.id === id)?.uses
@@ -1094,7 +1104,7 @@ describe('companion: items', () => {
     expect((await alice.client.from('character_items').update({ condition: 'rusty' }).eq('id', gun)).error).toBeNull()
     expect((await alice.client.from('character_items').update({ condition: 'shiny' }).eq('id', gun)).error).not.toBeNull()
     expect((await alice.client.from('character_items').update({ condition: 'dirty' }).eq('id', ropeId)).error).not.toBeNull()
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const opened = (await anon.rpc('companion_open', { p_token: l.token })).data as unknown as { items: Array<{ id: string; condition: string }> }
     expect(opened.items.find((i) => i.id === gun)?.condition).toBe('rusty')
     expect(opened.items.find((i) => i.id === ropeId)?.condition).toBe('clean')
@@ -1109,7 +1119,7 @@ describe('companion: items', () => {
     const ok = await give(g.ids[0], doc(8000), null)
     expect(ok.error).toBeNull()
     expect((await give(g.ids[0], doc(8001), null)).error).not.toBeNull()
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const opened = (await anon.rpc('companion_open', { p_token: l.token })).data as unknown as { items: Array<{ id: string; card: { document?: string } }> }
     expect(opened.items.find((i) => i.id === ok.data!.id)?.card.document).toHaveLength(8000)
   })
@@ -1136,7 +1146,7 @@ describe('companion: items', () => {
   it("an item change is broadcast on the game's topic", async () => {
     const g = await newGame(alice, [{ name: 'One' }])
     const gun = (await give(g.ids[0], revolver, 6)).data!.id
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const channel = (await alice.client.from('games').select('channel').eq('id', g.gameId).single()).data!.channel
     const payload = await waitFor<Record<string, unknown>>(
       (resolve) => listen(channel, 'items', (p) => resolve(p as Record<string, unknown>)),
@@ -1151,7 +1161,7 @@ describe('companion: items', () => {
   it('a use spent says which item and how many are left; a use that changes nothing says nothing; other changes only name the investigator', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
     const gun = (await give(g.ids[0], revolver, 6)).data!.id
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const channel = (await alice.client.from('games').select('channel').eq('id', g.gameId).single()).data!.channel
     const seen: Array<Record<string, unknown>> = []
     const off = await listen(channel, 'items', (p) => seen.push(p as Record<string, unknown>))
@@ -1178,7 +1188,7 @@ describe('companion: items', () => {
 describe('companion: keeper point writes', () => {
   it('a keeper write of one field keeps a phone change to another field made in the meantime', async () => {
     const g = await newGame(alice, [{ name: 'One', hp: 11, progress: { san: 54 } }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const row = async () =>
       (await alice.client.from('game_points').select('*').eq('game_id', g.gameId).eq('character_id', g.ids[0]).single()).data!
     // The first write creates the row: the game screen sends it whole.
@@ -1188,7 +1198,7 @@ describe('companion: keeper point writes', () => {
 
     // The phone lowers SAN just before the keeper's damage is written: the game screen sends only
     // what the keeper changed (an upsert sets the columns it is given), so the SAN stays.
-    const phone = await anon.rpc('companion_set_point', { p_token: l.token, p_character: g.ids[0], p_field: 'san', p_value: 53 })
+    const phone = await anon.rpc('companion_set_point', { p_expected: 54, p_token: l.token, p_character: g.ids[0], p_field: 'san', p_value: 53 })
     expect(phone.error).toBeNull()
     const keeper = await alice.client.from('game_points').upsert({ game_id: g.gameId, character_id: g.ids[0], pv: 4, source: 'keeper' })
     expect(keeper.error).toBeNull()
@@ -1265,7 +1275,7 @@ describe('companion: the table (décor, documents, shared rolls)', () => {
     expect((await alice.client.from('game_documents').insert({ game_id: g.gameId, key: 'handout:letter', title: 'A letter', body: 'Dear **friend**' })).error).toBeNull()
     expect((await alice.client.from('game_documents').insert({ game_id: other.gameId, key: 'handout:secret', title: 'Not theirs', body: 'x' })).error).toBeNull()
     // The other investigator's roll shows too: the table shares them.
-    const tableLink = await link(alice, g.gameId)
+    const tableLink = await link(alice, g.gameId, g.ids[1])
     expect((await anon.rpc('companion_roll_dice', { p_token: tableLink.token, p_character: g.ids[1], p_count: 1, p_sides: 6, p_modifier: 0 })).error).toBeNull()
 
     const t = await table(l.token)
@@ -1273,7 +1283,11 @@ describe('companion: the table (décor, documents, shared rolls)', () => {
     expect(t.documents.map((d) => d.key)).toEqual(['handout:letter'])
     expect(t.documents[0]).toMatchObject({ title: 'A letter', text: 'Dear **friend**' })
     expect(t.rolls).toHaveLength(1)
-    expect(t.rolls[0]).toMatchObject({ characterId: g.ids[1], kind: 'dice', source: 'phone', effect: null })
+    expect(t.rolls[0]).toMatchObject({ kind: 'dice', source: 'phone', result: expect.any(Number) })
+    expect(t.rolls[0]).not.toHaveProperty('characterId')
+    expect(t.rolls[0]).not.toHaveProperty('effect')
+    const shared = await link(alice, g.gameId)
+    expect(await table(shared.token)).toEqual(t)
   })
 
   it('refuses a revoked or unknown link', async () => {
@@ -1318,7 +1332,7 @@ describe('companion: the table (décor, documents, shared rolls)', () => {
 
   it('a SAN roll takes its loss off by itself and says what it cost', async () => {
     const g = await newGame(alice, [{ name: 'One', san: 60, hp: 11, luck: 45, mp: 12 }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const { data, error } = await anon.rpc('companion_roll_san', { p_token: l.token, p_character: g.ids[0], p_loss_ok: '1', p_loss_fail: '1d6+1' })
     expect(error).toBeNull()
     const roll = data as { result: number; level: string; target: number; subject: string; effect: { field: string; delta: number; from: number; to: number; formula: string } }
@@ -1342,7 +1356,7 @@ describe('companion: the table (décor, documents, shared rolls)', () => {
 
   it('a SAN roll never goes below 0 and refuses a loss that isn’t one', async () => {
     const g = await newGame(alice, [{ name: 'One', san: 2 }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const { data, error } = await anon.rpc('companion_roll_san', { p_token: l.token, p_character: g.ids[0], p_loss_ok: '50', p_loss_fail: '50' })
     expect(error).toBeNull()
     expect((data as { effect: { to: number; delta: number } }).effect).toMatchObject({ to: 0, delta: -2 })
@@ -1359,7 +1373,7 @@ describe('companion: the table (décor, documents, shared rolls)', () => {
 
   it('the keeper’s rolls for an investigator join the table’s, marked as the keeper’s', async () => {
     const g = await newGame(alice, [{ name: 'One' }])
-    const l = await link(alice, g.gameId)
+    const l = await link(alice, g.gameId, g.ids[0])
     const base = { game_id: g.gameId, owner_id: alice.id, character_id: g.ids[0], source: 'keeper' }
     const check = await alice.client.from('game_rolls').insert({
       ...base, kind: 'check', subject: 'label:Bibliothèque', target: 60, net: 0, dice: { tens: [3], units: 4 }, result: 34, level: 'hard',

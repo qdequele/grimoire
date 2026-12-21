@@ -77,6 +77,26 @@ async function unseal(key, { iv, cipher }, additionalData) {
   )
 }
 
+// Count encrypted records only. Deliberate sign-out can warn about data
+// loss without opening a single notebook or asking for a passphrase.
+export async function hasKits(owner) {
+  if (
+    indexedDB.databases &&
+    !(await indexedDB.databases()).some((db) => db.name === 'grimoire-field-' + owner)
+  )
+    return false
+  const db = await database(owner)
+  try {
+    return await new Promise((resolve, reject) => {
+      const req = db.transaction('kits').objectStore('kits').count()
+      req.onsuccess = () => resolve(req.result > 0)
+      req.onerror = () => reject(req.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+
 export function info(owner, id) {
   return change(owner, id, (r) => (r ? { until: r.until, saved: r.saved, revision: r.revision } : null))
 }

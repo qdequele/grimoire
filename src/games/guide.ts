@@ -1,5 +1,5 @@
 import type { Session } from '@/sessions/model'
-import { leads } from '@/sessions/leads'
+import { leads, sceneRoutes } from '@/sessions/leads'
 import type { T } from '@/i18n/t'
 import { skillName } from '@/i18n/t'
 import { CATALOG } from '@/items/catalog'
@@ -141,8 +141,11 @@ export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene, seen?:
   )) ?? entries[0]
   const person = story.npcs.find((n) => scene?.npcs.includes(n.id))
   const failure = scene?.flow.find((step) => step.failure)
-  const options = story.investigation ? leads(story.investigation, seen).filter(({status,clue})=>status==='available'&&!clue.decoy&&clue.backup) : []
-  const alternate = (options.find(({clue})=>clue.scene===scene?.id) ?? options[0])?.clue
+  const options = story.investigation
+    ? leads(story.investigation, seen, sceneRoutes(story))
+        .filter(({ status, clue }) => status === 'available' && !clue.decoy && clue.backup)
+    : []
+  const alternate = (options.find(({ clue }) => clue.scene === scene?.id) ?? options[0])?.clue
   const backup = story.knowledge.find((k) => k.backup)
   const topics = [
     {

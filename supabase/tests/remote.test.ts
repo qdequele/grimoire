@@ -181,6 +181,38 @@ test('sends an approved prop to one device, never reveals the graph and rechecks
   expect(response.data.size).toBeGreaterThan(10)
   await t.host('revoke', { seat: recipient })
   expect((await fetchImage(a)).error?.context.status).toBe(404)
+
+  // A new, redacted public version has its own attachment and discovery.
+  const sent = await share('discovery', {
+    clue: 'key', action: 'share', document: 'prop', alt: 'Redacted ticket',
+    title: 'Extract', body: 'Platform 3 only', recipient: null, confirmGroup: true,
+  })
+  const original = sent.cards!.find((c) => c.title === 'Extract')!
+  const kit = async () => (await t.db.rpc('fieldwork', { p_game: t.game.id }).throwOnError()).data as {
+    shared: Array<{ title: string; body: string }>
+  }
+  expect((await kit()).shared).toEqual([{ title: 'Extract', body: 'Platform 3 only' }])
+  await t.host('end')
+  const resumed = await t.host('open', { resume: t.session })
+  const copy = resumed.cards![0]
+  expect(resumed.cards).toHaveLength(1)
+  expect(copy.id).not.toBe(original.id)
+  expect(resumed.discoveries).toEqual({ key: 'shared' })
+  expect(resumed.pictures).toEqual({ [copy.id]: 'Redacted ticket' })
+  const newcomer = uuid()
+  const requested = await t.seat(newcomer, 'claim', {
+    character: t.people[0].id, nickname: 'Newcomer',
+  }, resumed.code)
+  const approved = await t.host('approve', { session: resumed.id, seat: requested.me!.id })
+  const image = async () => t.anon.functions.invoke('session-image', {
+    body: { code: resumed.code, device: newcomer, card: copy.id, actor: t.id },
+  })
+  expect((await image()).data.size).toBeGreaterThan(10)
+  const withdrawn = await t.host('withdraw', { session: resumed.id, revision: approved.revision, card: copy.id })
+  expect(withdrawn.pictures).toEqual({})
+  expect(withdrawn.discoveries).toEqual({ key: 'found' })
+  expect((await image()).error?.context.status).toBe(404)
+  expect((await kit()).shared).toEqual([])
 })
 
 test('keeps offline events after a conflict and accepts a reviewed batch at most once', async () => {
