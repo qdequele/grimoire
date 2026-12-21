@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils'
 import { CHARACTERISTIC_INFO, CHARACTERISTICS, creditTier, PROFILE_FIELDS } from '@/rules/d100'
 import type { CharacterRow } from './api'
 import { Avatar } from './Avatar'
-import { progressSummary } from './character'
+import { currentSkills, progressSummary } from './character'
+import { LastingChanges } from './LastingChanges'
 
 const damageBonusText = (t: T, db: string) => (db === '0' ? t('aucun') : db.replace('-', '−'))
 
@@ -46,13 +47,14 @@ export function CharacterSheet({ character: c, actions, headingLevel = 1, items,
   const d = c.data
   const progress = progressSummary(d)
   const Heading = headingLevel === 1 ? 'h1' : 'h2'
-  const skills = Object.entries(d.skills ?? {})
+  const current = currentSkills(d.skills, Object.fromEntries(progress.improved))
+  const skills = Object.entries(current)
     .map(([key, value]) => {
       const [id, specialty] = key.split(/:(.*)/)
       return { key, value, name: skillName(t, id, specialty) }
     })
     .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name))
-  const credit = d.skills?.['credit-rating']
+  const credit = current['credit-rating']
   const profile = PROFILE_FIELDS.filter((f) => d.profile?.[f.id]?.trim())
   const identity = [d.occupation && t(d.occupation), d.age && t('{n} ans', { n: d.age }), c.player && t('joué par {name}', { name: c.player.name })]
     .filter(Boolean)
@@ -85,7 +87,7 @@ export function CharacterSheet({ character: c, actions, headingLevel = 1, items,
           <Value label={t('PM')} value={d.mp ?? '—'} />
           <Value label={t('Mvt')} value={d.move ?? '—'} />
           <Value label={t('Impact · Carrure')} value={`${d.damageBonus ? damageBonusText(t, d.damageBonus) : '—'} · ${d.build ?? '—'}`} />
-          <Value label={t('Esquive')} value={d.skills?.dodge ?? '—'} />
+          <Value label={t('Esquive')} value={current.dodge ?? '—'} />
         </div>
       </Section>
 
@@ -111,6 +113,7 @@ export function CharacterSheet({ character: c, actions, headingLevel = 1, items,
         </Section>
 
         <div className="flex flex-col gap-7">
+          <LastingChanges data={d} />
           {profile.length > 0 && (
             <Section title={t('Profil')}>
               <dl className="flex flex-col gap-3">

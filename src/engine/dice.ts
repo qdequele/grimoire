@@ -74,6 +74,11 @@ export function rollPercentile(bonus = 0, penalty = 0, rng: Rng = defaultRng): P
   return { result, tens, units, net, keptIndex: values.indexOf(result) }
 }
 
+/** Maximum successful roll for a regular, hard or extreme d100 check. */
+export function targetFor(value: number, difficulty: 1 | 2 | 5) {
+  return Math.floor(value / difficulty)
+}
+
 export type SuccessLevel = 'extreme' | 'hard' | 'regular' | 'failure'
 
 /**
@@ -81,8 +86,8 @@ export type SuccessLevel = 'extreme' | 'hard' | 'regular' | 'failure'
  * Matches the legacy app: no separate critical (01) or fumble yet.
  */
 export function successLevel(result: number, value: number): SuccessLevel {
-  if (result <= Math.floor(value / 5)) return 'extreme'
-  if (result <= Math.floor(value / 2)) return 'hard'
+  if (result <= targetFor(value, 5)) return 'extreme'
+  if (result <= targetFor(value, 2)) return 'hard'
   if (result <= value) return 'regular'
   return 'failure'
 }

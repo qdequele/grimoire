@@ -73,6 +73,13 @@ function actProblems(acts: unknown): string[] {
 const ajv = new Ajv2020({ allErrors: true, strict: false })
 const validateStory = ajv.compile(storySchema)
 
+/** The editor can retain unknown fields and incomplete prose, but must never
+ * treat a malformed collection as an array, or replace it with an empty one. */
+export function editableStory(value: unknown): boolean {
+  if (validateStory(value)) return true
+  return !(validateStory.errors ?? []).some(({ keyword }) => keyword === 'type' || keyword === 'required')
+}
+
 /**
  * Read a pack from its files (paths relative to what the keeper picked: a zip's content or a
  * folder). story.json may sit at the top or inside one folder (a zipped folder); everything else
@@ -98,6 +105,8 @@ export function readPack(entries: Array<{ path: string; data: Uint8Array }>): Re
   } catch {
     return { story: null, files: [], errors: ['story.json n’est pas un JSON valide.'], warnings }
   }
+
+  if (!isObj(story)) return { story: null, files: [], errors: ['story.json n’est pas un JSON valide.'], warnings }
 
   // What the app needs to store and play the story at all.
   const meta = (story.meta ?? {}) as Record<string, unknown>

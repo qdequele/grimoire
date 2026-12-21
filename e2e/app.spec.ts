@@ -562,7 +562,11 @@ test('main menu: stories, investigators with their players, settings', async ({ 
   test.setTimeout(90_000) // includes the creation wizard
   await signUp(page)
   const menu = page.getByRole('list').first()
-  await expect(menu.getByRole('link')).toHaveText([/^Nouvelle partie/, /^Histoires/, /^Investigateurs/, /^Réglages/])
+  await expect(menu.getByRole('link')).toHaveText([
+    /^Nouvelle partie/, /^Histoires/, /^Investigateurs/, /^Campagnes et séances/, /^Atelier d’écriture/, /^Réglages/,
+  ])
+  await expect(menu.getByRole('link', { name: /^Campagnes et séances/ })).toHaveAttribute('href', '/campaigns')
+  await expect(menu.getByRole('link', { name: /^Atelier d’écriture/ })).toHaveAttribute('href', '/write')
 
   // Histoires: library, my stories, import
   await menu.getByRole('link', { name: /^Histoires/ }).click()
@@ -716,7 +720,9 @@ test('the whole app follows the language chosen in settings', async ({ page }) =
   await page.getByRole('link', { name: 'Grimoire', exact: true }).click()
   await expect(page.getByText('Good evening, Keeper')).toBeVisible()
   const menu = page.getByRole('list').first()
-  await expect(menu.getByRole('link')).toHaveText([/^New game/, /^Stories/, /^Investigators/, /^Settings/])
+  await expect(menu.getByRole('link')).toHaveText([
+    /^New game/, /^Stories/, /^Investigators/, /^Campaigns and sessions/, /^Writing desk/, /^Settings/,
+  ])
 
   await menu.getByRole('link', { name: /^Stories/ }).click()
   await expect(page.getByRole('navigation', { name: 'Stories' }).getByRole('link')).toHaveText(['Library', 'My stories', 'Create', 'Import', 'Maps'])

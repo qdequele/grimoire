@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { printText } from '@/writing/print'
 import type { CharacterRow } from '@/characters/api'
 import { Avatar } from '@/characters/Avatar'
 import { PREGENS, pregenData } from '@/characters/pregens/pregens'
@@ -14,6 +17,7 @@ export function Party({ draft, story, characters, edit }: {
   draft: Draft; story: KeeperStory; characters: CharacterRow[]; edit: Edit
 }) {
   const t = useT()
+  const [blocked, block] = useState(false)
   const requested = skillsFor(story)
   const { party, settings } = draft
   const info = PREGENS.map((p) => ({ p, key: `p:${p.id}`, data: pregenData(p, t.lang) }))
@@ -78,6 +82,30 @@ export function Party({ draft, story, characters, edit }: {
           </section>
         )
       })}
+      {!!story.investigation?.roles.length && <h3 className="font-heading text-2xl">{t('Motivations personnelles')}</h3>}
+      {story.investigation?.roles.map((role) => {
+        const seat = draft.roles?.[role.id] ?? ''
+        const bound = party.includes(seat)
+        const text = [role.connection, role.secret, role.goal].filter(Boolean).join('\n\n')
+        return <section key={role.id} className="space-y-3 border-l border-gold/40 pl-4">
+          <label className="block font-medium">{role.title}
+            <NativeSelect className="w-full" value={bound ? seat : ''}
+              onChange={(e) => edit({ roles: { ...draft.roles, [role.id]: e.target.value } })}>
+              <option value="">{t("Rôle non attribué")}</option>
+              {party.map((key) => <option key={key} value={key}>
+                {info.find((p) => p.key === key)?.data.name ?? characters.find((c) => c.id === key)?.name ?? t('Personnage introuvable')}
+              </option>)}
+            </NativeSelect>
+          </label>
+          {!bound && role.required && <p role="alert" className="text-sm text-gold">{t("Rôle essentiel. Choisis un investigateur ou prévois un témoin.")}</p>}
+          <details>
+            <summary className="cursor-pointer">{t('Secret personnel')}</summary>
+            <p className="my-3 font-serif text-lg whitespace-pre-wrap">{text}</p>
+            <Button variant="outline" onClick={() => block(!printText(role.title, text))}>{t("Imprimer ce rôle seul")}</Button>
+          </details>
+        </section>
+      })}
+      {blocked && <p role="alert">{t('Autorise la fenêtre d’impression pour ce site.')}</p>}
     </section>
   )
 }

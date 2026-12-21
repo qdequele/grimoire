@@ -58,7 +58,12 @@ export function CharacterWizardPage() {
     try {
       // Editing the sheet keeps what the investigator earned in play.
       const progress = editing ? existing.data?.data.progress : undefined
-      await save.mutateAsync({ id: editing ? id : undefined, data: { ...toCharacterData(draft), ...(progress ? { progress } : {}) }, playerId: draft.playerId || null })
+      const continuity = editing ? existing.data?.data.continuity : undefined
+      await save.mutateAsync({
+        id: editing ? id : undefined,
+        data: { ...toCharacterData(draft), ...(progress ? { progress } : {}), ...(continuity ? { continuity } : {}) },
+        playerId: draft.playerId || null,
+      })
       if (!editing) saveLocalDraft(draftKey, null)
       toast.success(t('{name} est enregistré.', { name: draft.name.trim() }))
       navigate(forPlayer ? '/characters/joueurs' : editing ? `/characters/${id}` : '/characters/mine')

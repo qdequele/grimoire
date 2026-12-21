@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Grimoire</title>
+  <link rel="stylesheet" href="paper.css">
+  <script type="module" src="desk.js"></script>
+</head>
+<body>
+  <main>
+    <header><span>Grimoire</span><button hidden id="lock" data-en="Lock">Verrouiller</button></header>
+    <p id="status" role="status"></p>
+    <section id="gate">
+      <h1 data-en="Keeper’s notebook">Carnet du gardien</h1>
+      <p data-en="Private offline copy. No player connections, invitations or automatic changes to character sheets.">Copie privée hors ligne. Les joueurs ne se connectent pas à ce carnet. Les invitations et les changements automatiques de fiche sont désactivés.</p>
+      <form id="unlock">
+        <label><span data-en="Passphrase for this copy">Phrase secrète de cette copie</span><input id="pass" required type="password" autocomplete="off"></label>
+        <button type="submit" data-en="Unlock">Déverrouiller</button>
+      </form>
+    </section>
+    <section id="paper" hidden>
+      <h1 id="title"></h1>
+      <small id="stamp"></small>
+      <nav><a id="sync" data-en="Review online">Comparer en ligne</a><button id="export" data-en="Export notes">Exporter les notes</button></nav>
+      <section id="brief"></section>
+      <label><span data-en="Go to scene">Aller à la scène</span><select id="scene"></select></label>
+      <article id="text"></article>
+      <form id="record">
+        <label><span data-en="Note or physical roll">Note ou jet physique</span><textarea rows="4" id="entry" required maxlength="4000"></textarea></label>
+        <div><button name="note" data-en="Record note">Noter</button><button name="roll" data-en="Record roll">Noter le jet</button></div>
+      </form>
+      <h2 data-en="Offline log">Journal hors ligne</h2>
+      <ol id="log"></ol>
+      <section id="etc"></section>
+    </section>
+  </main>
+</body>
+</html>

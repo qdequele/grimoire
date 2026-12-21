@@ -49,7 +49,7 @@ export async function copyPackFiles(from: PackRow, to: PackRow) {
 }
 
 /** The pack as a .zip: the story as the app has it, plus every stored file. */
-export async function downloadPack(row: PackRow & { content: unknown }): Promise<Blob> {
+export async function downloadPack(row: PackRow & { content: unknown }, provenance?: unknown): Promise<Blob> {
   const folder = packFolder(row)
   const files = await Promise.all(
     row.pack_files.map(async (path) => {
@@ -58,6 +58,13 @@ export async function downloadPack(row: PackRow & { content: unknown }): Promise
       return { path, data: new Uint8Array(await data.arrayBuffer()) }
     }),
   )
+  // Keep the original story JSON intact. An imported history travels with the
+  // next export, and can never be used to confer publication rights.
+  if (provenance) {
+    let path = 'grimoire-provenance.json'
+    for (let n = 2; row.pack_files.includes(path); n++) path = `grimoire-provenance-${n}.json`
+    files.push({ path, data: new TextEncoder().encode(JSON.stringify(provenance, null, 2)) })
+  }
   return new Blob([zipPack(row.content, files) as BlobPart], { type: 'application/zip' })
 }
 
@@ -71,4 +78,31 @@ export async function deletePack(row: PackRow) {
   if (!paths.length) return
   const result = await supabase.storage.from(BUCKET).remove(paths)
   if (result.error) throw result.error
+}
+
+/** A story can have multiple immutable packs. Take a manifest before the
+ * cascade, then check for surviving references before removing any file.
+ * Never sweep a whole bucket prefix or delete an upload in progress. */
+export async function removeStory(row: PackRow & { updated_at: string }) {
+  if (!row.owner_id) throw new Error('not_owned')
+  const root = packFolder({ ...row, pack_revision: null })
+  const referenced = async () => {
+    const { data } = await supabase.rpc('referenced_pack_paths', { p_folder: root }).throwOnError()
+    return data
+  }
+  const paths = await referenced()
+  await supabase.from('stories').delete().eq('id', row.id).eq('owner_id', row.owner_id)
+    .eq('updated_at', row.updated_at).select('id').single().throwOnError()
+  // The SQL deletion has committed. Report partial storage cleanup separately.
+  try {
+    const keep = new Set(await referenced())
+    const unused = paths.filter(path => path.startsWith(root + '/') && !keep.has(path))
+    for (let offset = 0; offset < unused.length; offset += 500) {
+      const result = await supabase.storage.from(BUCKET).remove(unused.slice(offset, offset + 500))
+      if (result.error) return false
+    }
+    return true
+  } catch {
+    return false
+  }
 }

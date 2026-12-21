@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { rollFormula, rollPercentile, successLevel } from './dice'
+import { rollFormula, rollPercentile, successLevel, targetFor } from './dice'
 import { scriptedRng } from './random'
+
+it('shows thresholds that agree with the d100 success levels for physical dice', () => {
+  for (let score = 0; score <= 100; score++) {
+    for (let roll = 1; roll <= 100; roll++) {
+      const expected = successLevel(roll, score)
+      expect(roll <= targetFor(score, 5)).toBe(expected === 'extreme')
+      expect(roll <= targetFor(score, 2)).toBe(expected === 'extreme' || expected === 'hard')
+      expect(roll <= targetFor(score, 1)).toBe(expected !== 'failure')
+    }
+  }
+})
 
 describe('successLevel', () => {
   it.each([

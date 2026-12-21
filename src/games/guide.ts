@@ -1,3 +1,5 @@
+import type { Session } from '@/sessions/model'
+import { leads } from '@/sessions/leads'
 import type { T } from '@/i18n/t'
 import { skillName } from '@/i18n/t'
 import { CATALOG } from '@/items/catalog'
@@ -90,6 +92,10 @@ export function buildIndex(t: T, { story, scene, notes, party, items }: GuideInp
     add('clue', `clue-${i}`, heading ? plain(heading) : t('Indice {n}', { n: i + 1 }), [value],
       !!scene && value.includes(`[[${scene.id}`))
   })
+  for (const clue of story.investigation?.clues ?? []) {
+    const conclusion = story.investigation?.conclusions.find((c) => c.id === clue.conclusion)
+    add('clue', 'route-' + clue.id, conclusion?.title || clue.text, [clue.text, clue.source, clue.backup], scene?.id === clue.scene)
+  }
   story.knowledge.forEach((k, i) => add('clue', `lead-${i}`, plain(k.need), [k.best, k.backup]))
   for (const [key, value] of Object.entries(notes ?? {})) {
     const id = key.slice(6)
@@ -128,13 +134,15 @@ export function search(index: Entry[], query: string, category?: Category) {
     .map((x) => x.entry)
 }
 
-export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene) {
+export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene, seen?: Session['discoveries']) {
   const overview = story.overview
   const local = (entries: string[] = []) => entries.find((s) => scene && (
     s.includes(`[[${scene.id}`) || scene.npcs.some((id) => s.includes(`{{npc:${id}}}`))
   )) ?? entries[0]
   const person = story.npcs.find((n) => scene?.npcs.includes(n.id))
   const failure = scene?.flow.find((step) => step.failure)
+  const options = story.investigation ? leads(story.investigation, seen).filter(({status,clue})=>status==='available'&&!clue.decoy&&clue.backup) : []
+  const alternate = (options.find(({clue})=>clue.scene===scene?.id) ?? options[0])?.clue
   const backup = story.knowledge.find((k) => k.backup)
   const topics = [
     {
@@ -145,7 +153,7 @@ export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene) {
     {
       label: t('Un indice a été manqué'),
       advice: t('Fais parvenir le même fait par une autre voie. Laisse la première tentative avoir un coût.'),
-      example: local(overview?.mustNotMiss) ?? backup?.backup ?? failure?.failure,
+      example: alternate?.backup ?? local(overview?.mustNotMiss) ?? backup?.backup ?? failure?.failure,
     },
     {
       label: t('Une action imprévue'),

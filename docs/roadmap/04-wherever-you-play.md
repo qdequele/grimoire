@@ -4,6 +4,10 @@
 
 **Outcome.** The same game can move between a physical table, a Discord call and a hybrid evening. Friends see evidence and hear cues together. The Keeper can continue locally when connectivity fails. Voice and video stay in the group's existing application.
 
+## Release record
+
+Use **Session** for a shared board, projection, room reveals and audio. **Download for tonight** opens the offline reader and the comparison tool. Copyable invitations work without a Discord connection. The [optional bridge](02-05-delivery.md#optional-discord-delivery) stays disabled by default. Mixed-device and real-network pilots remain open.
+
 ## 4A · Synchronization and evidence (week 1–3)
 
 1. Build on R2 session IDs, audience grants, event cursors, `src/games/live.ts`, the desktop companion and `src/screen`. Give each authorized client a snapshot with a monotonic revision, current public scene, revealed assets, pause state and clock. Send invalidation hints. Fetch missed changes by authorized cursor, then fall back to a snapshot for gaps. Keep hidden event sequence numbers private.

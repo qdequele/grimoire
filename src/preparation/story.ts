@@ -1,3 +1,4 @@
+import { graphSchema } from '@/writing/graph'
 import { z } from 'zod'
 import { libraryBriefs, type LibraryBrief } from './library'
 import type { PublicStory } from '@/tools/scenarios/stories'
@@ -36,6 +37,7 @@ const scene = z.object({
 })
 
 const reader = z.object({
+  investigation: graphSchema.optional().catch(undefined),
   meta: z.object({
     id: z.string().catch(''), title: z.string().catch(''), lang: z.string().catch(''),
     summary: text, duration: text, era: text, setting: text, author: text, license: text,
@@ -53,7 +55,7 @@ const reader = z.object({
     attacks: list(z.object({ name: z.string(), skill: number, damage: text, note: text })), skills: stats,
     special: z.union([z.string(), z.array(z.string())]).optional().catch(undefined),
   })),
-  handouts: list(z.object({ id, title: z.string(), text, scene: text })),
+  handouts: list(z.object({ id, title: z.string(), text, scene: text, image: text })),
   knowledge: list(z.object({ need: z.string(), best: text, backup: text })),
   trackers: list(z.object({ id, label: z.string(), max: number, unit: text, help: text })),
 }) satisfies z.ZodType<PublicStory>

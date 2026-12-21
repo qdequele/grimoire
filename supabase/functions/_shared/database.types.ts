@@ -958,7 +958,30 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      active_games: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          investigators: number
+          title: string
+          updated_at: string
+        }[]
+      }
+      adopt_edition: {
+        Args: { p_game: string; p_replace?: Json; p_version?: string }
+        Returns: Json
+      }
+      calendar_poll: {
+        Args: {
+          p_action?: string
+          p_data?: Json
+          p_device: string
+          p_token: string
+        }
+        Returns: Json
+      }
       character_photo_ok: { Args: { p: string }; Returns: boolean }
+      chronicle: { Args: { p_action?: string; p_data?: Json }; Returns: Json }
       claim_import_batch: {
         Args: {
           p_import: string
@@ -968,6 +991,7 @@ export type Database = {
         }
         Returns: string
       }
+      community: { Args: { p_action?: string; p_data?: Json }; Returns: Json }
       companion_add_note: {
         Args: { p_body: string; p_character: string; p_token: string }
         Returns: string
@@ -1104,6 +1128,15 @@ export type Database = {
         Args: { p_delta: number; p_item: string; p_token: string }
         Returns: number
       }
+      discord_delivery: {
+        Args: {
+          p_action: string
+          p_actor?: string
+          p_data?: Json
+          p_game?: string
+        }
+        Returns: Json
+      }
       expired_import_pages: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1127,6 +1160,10 @@ export type Database = {
           user_agent: string
         }[]
       }
+      fieldwork: {
+        Args: { p_action?: string; p_data?: Json; p_game: string }
+        Returns: Json
+      }
       finish_import_batch: {
         Args: {
           p_batch: string
@@ -1140,6 +1177,7 @@ export type Database = {
         }
         Returns: string
       }
+      game_edition: { Args: { p_game: string }; Returns: Json }
       import_pages_used: { Args: { p_owner: string }; Returns: number }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       item_add_uses: {
@@ -1150,6 +1188,34 @@ export type Database = {
       item_reload: {
         Args: { p_owner: string; p_weapon: string }
         Returns: number
+      }
+      keeper_session: {
+        Args: { p_action?: string; p_data?: Json; p_game: string }
+        Returns: Json
+      }
+      play_together: {
+        Args: {
+          p_action: string
+          p_code?: string
+          p_data: Json
+          p_device?: string
+          p_session: string
+        }
+        Returns: Json
+      }
+      played_review: {
+        Args: {
+          p_action?: string
+          p_code: string
+          p_data?: Json
+          p_device: string
+        }
+        Returns: Json
+      }
+      read_recap: { Args: { p_token: string }; Returns: Json }
+      recap_review: {
+        Args: { p_action?: string; p_data?: Json; p_session: string }
+        Returns: Json
       }
       referenced_pack_paths: { Args: { p_folder: string }; Returns: string[] }
       reload_item: { Args: { p_weapon: string }; Returns: number }
@@ -1181,7 +1247,34 @@ export type Database = {
         Args: { p_game: string; p_removed: string[]; p_state: Json }
         Returns: undefined
       }
+      schedule_evening: {
+        Args: { p_action?: string; p_campaign: string; p_data?: Json }
+        Returns: Json
+      }
       screen_open: { Args: { p_token: string }; Returns: Json }
+      seat_session: {
+        Args: {
+          p_action?: string
+          p_code: string
+          p_data?: Json
+          p_device: string
+        }
+        Returns: Json
+      }
+      session_development: { Args: { p_session: string }; Returns: Json }
+      session_image: {
+        Args: {
+          p_actor?: string
+          p_card: string
+          p_code?: string
+          p_device?: string
+        }
+        Returns: string
+      }
+      session_updates: {
+        Args: { p_identity: Json; p_since?: Json }
+        Returns: Json
+      }
       start_prepared_game: {
         Args: {
           p_id: string
@@ -1192,6 +1285,9 @@ export type Database = {
         Returns: string
       }
       use_item: { Args: { p_delta: number; p_item: string }; Returns: number }
+      watch_table: { Args: { p_display: string }; Returns: Json }
+      workshop: { Args: { p_action: string; p_data?: Json }; Returns: Json }
+      writing_reminders: { Args: { p_id: string }; Returns: Json }
     }
     Enums: {
       import_status: "running" | "succeeded" | "failed"

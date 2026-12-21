@@ -43,7 +43,7 @@ export function HomePage() {
           <MenuItem
             to={`/games/${last.id}`}
             label={t('Reprendre la partie')}
-            meta={`${last.story?.content.meta.title ?? t('Histoire supprimée')} · ${t.date(last.updated_at)}`}
+            meta={`${last.title ?? t('Histoire supprimée')} · ${t.date(last.updated_at)}`}
             primary
           />
         )}
@@ -58,6 +58,8 @@ export function HomePage() {
           label={t('Investigateurs')}
           meta={characters.data && players.data ? `${t.n(characters.data.length, '{n} investigateur', '{n} investigateurs')} · ${t.n(players.data.length, '{n} joueur', '{n} joueurs')}` : undefined}
         />
+        <MenuItem to="/campaigns" label={t("Campagnes et séances")} meta={t("résumés, progression et rendez-vous")} />
+        <MenuItem to="/write" label={t('Atelier d’écriture')} />
         <MenuItem to="/settings" label={t('Réglages')} meta={t('thème, langue')} />
       </ul>
       <div className={cn('flex flex-col gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-2', !last && 'row-start-2')}>
@@ -67,9 +69,9 @@ export function HomePage() {
             <p className="eyebrow">{t('Parties en cours')}</p>
             {games.data.map((g) => (
               <article key={g.id} className="flex flex-col gap-2 border border-border bg-card p-4">
-                <h3 className="font-heading text-xl">{g.story?.content.meta.title ?? t('Histoire supprimée')}</h3>
+                <h3 className="font-heading text-xl">{g.title ?? t('Histoire supprimée')}</h3>
                 <p className="text-sm text-muted-foreground">
-                  {t.date(g.updated_at)} · {t.n(g.state.party.length, '{n} investigateur', '{n} investigateurs')}
+                  {t.date(g.updated_at)} · {t.n(g.investigators, '{n} investigateur', '{n} investigateurs')}
                 </p>
                 <Button className="w-fit" size="sm" render={<Link to={`/games/${g.id}`} />} nativeButton={false}>
                   {t('Reprendre')}

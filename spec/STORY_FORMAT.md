@@ -275,3 +275,15 @@ Read-aloud texts generated during import should be **reworded**, not copied from
 - The `format` string is bumped (`grimoire-story/2`) only for breaking changes; the app will migrate older packs.
 - Adding optional fields is not breaking.
 - Saved games store scene ids and investigator state, never story text, so a story can be edited between sessions.
+
+## 10. Investigation planning (optional)
+
+A pack can include an `investigation` object with five arrays. Earlier v1 packs can omit it. The whole object is Keeper-only. Never put it in a companion or screen payload. The writer preserves unrelated keys, stable IDs and original language. Reordering an array does not change a reference.
+
+- `conclusions` are facts the investigators can learn, each with `id`, `title`, optional `ending` and an optional `exception` explaining an intentional dead end.
+- `clues` have `id`, `text`, a `scene` ID, a target `conclusion` ID and a `requires` array of conclusion IDs. Within a clue **all** prerequisites apply. Separate clues for one conclusion are alternatives. An empty list is an entry point. Optional `source` and `backup` describe the route and another way to recover the same fact. A `gated` clue depends on a check. A `decoy` may mislead investigators and does not establish a fact. The validator follows reachable facts to a fixed point and checks routes after failed checks. Treat narrative warnings as advice.
+- `roles` store `id`, `title`, optional `connection`, `secret`, `goal` and `required`. Bind a role to a seat only in a private preparation. A Keeper must explicitly share its content.
+- `places` store `id`, `title`, optional `scene`, `danger`, `description` and a pack-relative `map`. A location is private until a safe player view is shared. An optional `playerView` stores a separate public `title`, text alternative (`note`) and rectangular `tiles` (1–36 equal-width strings of 1–48 cells). Use `#` for walls, `.` for floor, `d` for a door, `w` for a window, `~` for water, `"` for grass, `=` for road, `:` for path, `+` for paving and a space for blank cells. The editor removes secret cells, converts secret doors to walls and omits the original coordinates, labels, items and private layers. Saving a view never transmits it to a table.
+- `props` add a `style` (letter, telegram, news or report) to a `handout` ID. `interpretation` is strictly private. `credit` is retained with the pack. Print or deliver only the handout title and public text.
+
+Do not serialize live discoveries, receipts, campaign history, private preparation notes, access grants or credentials into the pack. Provenance is recorded separately and cannot be established by editing metadata.
