@@ -14,7 +14,7 @@ import { TextLimit } from '@/characters/wizard/parts'
 import { PROFILE_FIELDS } from '@/rules/d100'
 import { useT, type T } from '@/i18n/t'
 import { Masthead } from '@/theme/Masthead'
-import { companionKeys, forgetCharacter, rememberedCharacter, useCreateCharacter, type CompanionErrorCode } from './api'
+import { companionKeys, forgetCharacter, useCreateCharacter, type CompanionErrorCode } from './api'
 import { useCompanionContext } from './CompanionLayout'
 import { companionSheet, companionSheetProblems, type SheetProblem } from './sheet'
 
@@ -39,6 +39,7 @@ const usePlayerName = () => useContext(PlayerNameContext).name.trim() || undefin
 function errorText(t: T, code: CompanionErrorCode): string | null {
   switch (code) {
     case 'party_full': return t('La table est complète : le gardien ne peut pas accueillir un investigateur de plus.')
+    case 'points_changed':
     case 'bad_value': return t('Vérifie la fiche : une valeur a été refusée.')
     case 'not_in_game': return t('Ce lien ne permet pas de créer un investigateur.')
     case 'network': return t('Connexion impossible. Réessaie.')
@@ -102,7 +103,7 @@ export function NewInvestigatorPage() {
     }
   }, [refused, t])
   if (refused) {
-    const back = view.focus ?? rememberedCharacter(token)
+    const back = view.focus
     return <Navigate to={back ? `/t/${token}/c/${back}` : `/t/${token}`} replace />
   }
 
@@ -114,10 +115,10 @@ export function NewInvestigatorPage() {
       return
     }
     try {
-      const id = await create.mutateAsync({ data, playerName: name.trim() })
+      const personal = await create.mutateAsync({ data, playerName: name.trim() })
       saveLocalDraft(draftKey, null)
       toast.success(t('{name} rejoint la partie.', { name: draft.name.trim() }))
-      navigate(`/t/${token}/c/${id}`)
+      navigate(`/t/${personal}`, { replace: true })
     } catch (e) {
       const code = (e as { code?: CompanionErrorCode }).code ?? 'network'
       const message = errorText(t, code)

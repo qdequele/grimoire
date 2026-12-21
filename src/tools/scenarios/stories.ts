@@ -53,6 +53,7 @@ export interface Scene {
   lead?: string
   readAloud?: string[]
   flow?: FlowStep[]
+  rolls?: StoryRoll[]
   notes?: NoteBlock[]
   notesAfter?: NoteBlock[]
   notesFirst?: boolean

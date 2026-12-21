@@ -47,12 +47,30 @@ export function Progress({ review }: { review: Review }) {
     },
   })
   const [picked, choose] = useState(review.checkpoint.seats[0]?.character)
+  const live = useQuery({
+    queryKey: ['review-points', review.game, picked],
+    enabled: !!picked,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: async () =>
+      (
+        await supabase
+          .from('game_points')
+          .select('san, updated_at')
+          .eq('game_id', review.game)
+          .eq('character_id', picked)
+          .maybeSingle()
+          .throwOnError()
+      ).data,
+  })
   const [kind, select] = useState<ChangeKind>('san')
   const [text, type] = useState('')
   const [amount, edit] = useState<number>()
   const [confirm, ask] = useState<string>()
   const [why, reason] = useState('')
   const [base, set] = useState('')
+  const [pointsBase, setPointsBase] = useState('')
+  const version = live.data?.updated_at ?? 'sheet'
   const member = review.checkpoint.seats.find((s) => s.character === picked)
   const sheet = sheets.data?.find((s) => s.id === picked)
   const progress = sheet && progressSummary(sheet.data)
@@ -66,7 +84,8 @@ export function Progress({ review }: { review: Review }) {
   }
   if (!member) return <p>{t('Aucune fiche attribuée à cette séance.')}</p>
   const numbered = kind === 'skill' || kind === 'san'
-  const value = amount ?? (kind === 'san' ? member.stats.san : undefined)
+  const tableSan = live.data?.san ?? progress?.san ?? sheet?.data.san ?? member.stats.san
+  const value = amount ?? (kind === 'san' ? tableSan : undefined)
   const wounds = lastingChanges(sheet?.data).filter((row) => row.kind === 'wound')
   const skills = currentSkills(sheet?.data.skills, Object.fromEntries(progress?.improved ?? []))
   const options = new Map(Object.entries(skills).map(([id, value]) => [skillKeyLabel(id), value]))
@@ -77,7 +96,7 @@ export function Progress({ review }: { review: Review }) {
       : kind === 'recovery'
         ? (wounds.find((row) => row.id === text)?.label ?? '')
         : text.trim()
-  const before = kind === 'san' ? (progress?.san ?? sheet?.data.san) : options.get(label)
+  const before = kind === 'san' ? tableSan : options.get(label)
   const changed =
     sheet &&
     member.updated !== sheet.updated_at &&
@@ -85,7 +104,10 @@ export function Progress({ review }: { review: Review }) {
       progressKey([sheet.data.progress, sheet.data.continuity])
   const changes = history.data?.filter((d) => d.character === member.character) ?? []
   const canApply =
-    sheet && label && (!numbered || (value !== undefined && Number.isInteger(value) && value >= 0 && value <= 99))
+    sheet &&
+    (kind !== 'san' || live.isSuccess) &&
+    label &&
+    (!numbered || (value !== undefined && Number.isInteger(value) && value >= 0 && value <= 99))
   function reset() {
     ask(undefined)
     type('')
@@ -94,13 +116,14 @@ export function Progress({ review }: { review: Review }) {
     set('')
   }
   async function send(id?: string) {
-    if (!sheet || sheet.updated_at !== base) return
+    if (!sheet || sheet.updated_at !== base || pointsBase !== version) return
     if (
       await run('develop', {
         session: review.id,
         character: sheet.id,
         kind: id ? 'correction' : kind,
         updated: base,
+        pointsVersion: pointsBase,
         label: id ? why : label,
         value: numbered ? value : undefined,
         reverses: id,
@@ -108,7 +131,11 @@ export function Progress({ review }: { review: Review }) {
       })
     ) {
       reset()
-      await Promise.all([history.refetch(), qc.invalidateQueries({ queryKey: characterKeys.all })])
+      await Promise.all([
+        live.refetch(),
+        history.refetch(),
+        qc.invalidateQueries({ queryKey: characterKeys.all }),
+      ])
     }
   }
   return (
@@ -145,6 +172,11 @@ export function Progress({ review }: { review: Review }) {
               {t('SAN')} {progress?.san ?? sheet.data.san} · {t('PV')} {sheet.data.hp}
             </p>
           )}
+          {sheet && live.isSuccess && (
+            <p>
+              {t('SAN en jeu')} · {tableSan}
+            </p>
+          )}
           <LastingChanges data={sheet?.data} />
         </div>
       </div>
@@ -155,14 +187,21 @@ export function Progress({ review }: { review: Review }) {
           )}
         </p>
       )}
-      {error && (
+      {(error || live.isError) && (
         <div role="alert">
-          <p>{t('Fiche modifiée ailleurs. Recharge-la pour comparer.')}</p>
+          <p>
+            {error === 'later_session'
+              ? t('Une autre séance a commencé. Ajuste la SAN dans la séance la plus récente.')
+              : error === 'points_changed' || live.isError
+                ? t('Les points ont changé. Vérifie les valeurs avant de recommencer.')
+                : t('Fiche modifiée ailleurs. Recharge-la pour comparer.')}
+          </p>
           <Button
             onClick={() => {
               reset()
               refresh()
               void sheets.refetch()
+              void live.refetch()
               void history.refetch()
             }}
           >
@@ -285,7 +324,10 @@ export function Progress({ review }: { review: Review }) {
                     ? t('Retirer des blessures en cours')
                     : t('Ajout au journal de la fiche')}
               </p>
-              <Button disabled={!canApply || busy || base !== sheet.updated_at} onClick={() => send()}>
+              <Button
+                disabled={!canApply || busy || base !== sheet.updated_at || pointsBase !== version}
+                onClick={() => send()}
+              >
                 {t('Appliquer à la fiche')}
               </Button>
               <Button variant="ghost" onClick={reset}>
@@ -298,6 +340,7 @@ export function Progress({ review }: { review: Review }) {
               onClick={() => {
                 ask('new')
                 set(sheet.updated_at)
+                setPointsBase(version)
               }}
             >
               {t('Vérifier la progression')}
@@ -333,7 +376,7 @@ export function Progress({ review }: { review: Review }) {
                 />
                 <Button
                   variant="destructive"
-                  disabled={!why.trim() || busy || base !== sheet.updated_at}
+                  disabled={!why.trim() || busy || base !== sheet.updated_at || pointsBase !== version}
                   onClick={() => send(row.id)}
                 >
                   {t('Enregistrer la correction')}
@@ -348,6 +391,7 @@ export function Progress({ review }: { review: Review }) {
                 onClick={() => {
                   ask(row.id)
                   set(sheet.updated_at)
+                  setPointsBase(version)
                 }}
               >
                 {t('Corriger ce changement')}

@@ -18,21 +18,44 @@ function list<T extends z.ZodType>(item: T) {
 const lines = list(z.string().trim().min(1))
 const stats = z.record(z.string(), z.number()).optional().catch(undefined)
 const notes = list(z.object({ title: text, items: lines }))
-const roll = z.object({
+export const rollSchema = z.object({
   type: z.enum(['skill', 'characteristic', 'luck', 'san', 'damage', 'opposed', 'group']),
   options: lines, label: text, san: text, dice: text, bonus: number,
   difficulty: z.enum(['regular', 'hard', 'extreme']).optional().catch(undefined),
   against: z.object({ npc: text, skill: text }).optional().catch(undefined),
-}).optional().catch(undefined)
+})
+const roll = rollSchema.optional().catch(undefined)
 
 const scene = z.object({
-  id, title: z.string().catch(''), lead: text, readAloud: lines,
-  flow: list(z.object({
-    title: z.string().catch(''), text, roll, test: text, success: text, failure: text,
-    pushed: text, extra: text, branch: text,
-  })),
-  notes, notesAfter: notes, notesFirst: flag, callout: text, npcs: lines,
-  handouts: lines, optional: flag, ambience: lines, sfx: lines,
+  id,
+  title: z.string().catch(''),
+  lead: text,
+  readAloud: lines,
+  next: lines.optional(),
+  rolls: list(rollSchema),
+  flow: list(
+    z.object({
+      title: z.string().catch(''),
+      text,
+      roll,
+      test: text,
+      success: text,
+      failure: text,
+      pushed: text,
+      extra: text,
+      branch: text,
+      goto: lines,
+    }),
+  ),
+  notes,
+  notesAfter: notes,
+  notesFirst: flag,
+  callout: text,
+  npcs: lines,
+  handouts: lines,
+  optional: flag,
+  ambience: lines,
+  sfx: lines,
   screen: z.object({ place: text, preset: text, time: text }).optional().catch(undefined),
 })
 

@@ -1,80 +1,8 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import type { Json } from '../../src/lib/database.types'
+import { catalog, configure, moderator, submission } from './community-fixture.ts'
+import { keeper, table, uuid } from './table-fixture.ts'
 import type { Manuscript } from '../../src/writing/api'
-import { keeper, service, table, uuid } from './table-fixture.ts'
-import { manuscript } from './writing-fixture.ts'
-
-type Db = Awaited<ReturnType<typeof keeper>>['db']
-interface Status {
-  open: boolean
-  admin: boolean
-  proof: string
-  target: string
-  body: unknown
-  publications: Array<{ id: string; reviews: Array<{ body: string | null; id: string }> }>
-  mine: Array<{ id: string; state: string }>
-  queue: { reports: Array<{ id: string }>; reviews: Array<{ body: string; id: string }> } | null
-}
-const catalog = async (db: Db, p_action = 'list', data: Record<string, unknown> = {}) =>
-  (
-    await db
-      .rpc('community', {
-        p_action,
-        p_data: { op: uuid(), ...data } as Json,
-      })
-      .throwOnError()
-  ).data as unknown as Status
-let moderator: Db
-let moderatorId: string | undefined
-const configure = (enabled: boolean) =>
-  catalog(moderator, 'configure', {
-    enabled,
-    accept: true,
-    policy: 'Triage within two days. Remove unsafe content immediately.',
-  })
-beforeEach(async () => {
-  const { db, id } = await keeper()
-  await service.from('profiles').update({ is_admin: true }).eq('id', id).throwOnError()
-  moderator = db
-  moderatorId = id
-  await configure(false)
-})
-afterEach(async () => {
-  if (!moderatorId) return
-  try {
-    await configure(false)
-  } finally {
-    await service.from('profiles').update({ is_admin: false }).eq('id', moderatorId).throwOnError()
-    moderatorId = undefined
-  }
-})
-
-async function submission() {
-  const { db, m, run, publish } = await manuscript()
-  const body = {
-    ...m.body,
-    meta: {
-      ...m.body.meta,
-      summary: 'At midnight, the ticket office moves.',
-      era: '1930',
-      duration: '3 h',
-      players: { min: 1, max: 4 },
-      contentWarnings: ['Ghosts'],
-    },
-    overview: { secret: 'The office is the train itself.' },
-  }
-  const saved = await run('save', { body, version: m.version })
-  const { current } = await publish(saved)
-  const data = {
-    edition: current.editions[0].id,
-    credit: 'A. Storyteller',
-    license: 'personal-play',
-    access: 'Text, no sound required',
-    level: 'some',
-    tone: 'gothic',
-  }
-  return { db, run, current, data, publish, body }
-}
 
 test('requires staffed moderation and both attestations, then supports changes, appeals and a takedown', async () => {
   const { db, data } = await submission()
@@ -170,7 +98,7 @@ test('limits anonymous feedback to the exact played revision, moderates spoilers
   await catalog(db, 'publish', { id })
   const t = await table(async (reader) => (await catalog(reader, 'copy', { id })).target)
   const device = uuid()
-  await t.claim(device)
+  const seat = await t.claim(device)
   await t.seat(device, 'ready', { ready: true })
   const feedback = async (action = 'send', key = device, body = 'A spoiler about the destination.') =>
     (
@@ -185,10 +113,18 @@ test('limits anonymous feedback to the exact played revision, moderates spoilers
     ).data
   expect(await feedback()).toBeNull()
   await t.begin()
-  await t.host('end')
+  await t.host('end', { attended: [seat] })
   await expect(feedback('send', uuid())).rejects.toMatchObject({ message: 'seat_revoked' })
-  expect(await feedback()).toEqual({ state: 'submitted' })
-  expect(await feedback('send', device, 'A different review.')).toEqual({ state: 'submitted' })
+  expect(await feedback()).toMatchObject({
+    state: 'submitted',
+    body: 'A spoiler about the destination.',
+    version: 1,
+  })
+  expect(await feedback('send', device, 'A different review.')).toMatchObject({
+    state: 'submitted',
+    body: 'A spoiler about the destination.',
+    version: 1,
+  })
   const second = await t.host('open', { resume: t.session })
   const another = uuid()
   const requested = await t.seat(
@@ -204,7 +140,7 @@ test('limits anonymous feedback to the exact played revision, moderates spoilers
   })
   await t.seat(another, 'ready', { ready: true }, second.code)
   const live = await t.host('start', { session: second.id, revision: approved.revision })
-  await t.host('finish', { session: second.id, revision: live.revision })
+  await t.host('finish', { session: second.id, revision: live.revision, attended: [requested.me!.id] })
   const duplicate = await t.anon
     .rpc('played_review', {
       p_code: second.code!,

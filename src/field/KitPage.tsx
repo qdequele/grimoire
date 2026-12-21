@@ -10,6 +10,7 @@ import { gameKeys, useGame, type GameRow } from '@/games/api'
 import { Section } from '@/sessions/Common'
 import { readStory } from '@/preparation/story'
 import { printText } from '@/writing/print'
+import { clueText, keeperText, sharedText, sheetText } from './paper'
 import { localEvents } from './compare'
 import {
   compareEdition,
@@ -151,7 +152,7 @@ function FieldKit({ game, current, refresh }: { game: GameRow; current: Summary;
     try {
       const v = await vault()
       if (action === 'save') {
-        await v.save(owner, id, secret, await prepareKit(game, current, chosen))
+        await v.save(owner, id, secret, await prepareKit(game, current, chosen, t))
       } else if (action === 'unlock') {
         open(await v.openKit(owner, id, secret))
         review(undefined)
@@ -198,41 +199,8 @@ function FieldKit({ game, current, refresh }: { game: GameRow; current: Summary;
     }
   }
   if (!story) return <p role="alert">{t('Impossible de charger le dossier.')}</p>
-  const keeperText = [
-    story.overview?.secret,
-    ...(story.overview?.steps ?? []),
-    ...(story.overview?.mustNotMiss ?? []),
-    ...story.acts.flatMap((a) =>
-      a.scenes.map((s) =>
-        [
-          s.title,
-          s.lead,
-          ...s.readAloud,
-          ...s.flow.map((f) => [f.title, f.text, f.success, f.failure].filter(Boolean).join(' · ')),
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      ),
-    ),
-    ...story.knowledge.map((k) => [k.need, k.best, k.backup].filter(Boolean).join('\n')),
-    ...(story.investigation?.clues ?? []).map((c) => [c.text, c.backup].filter(Boolean).join('\n')),
-    ...current.party.map((p) =>
-      [
-        p.name,
-        t('PV') + ' ' + p.points.pv,
-        'SAN ' + p.points.san,
-        t('PM') + ' ' + p.points.pm,
-        t('Chance') + ' ' + p.points.chance,
-        ...(Array.isArray(p.continuity) ? p.continuity.map((row) => row?.label) : []),
-      ].join(' · '),
-    ),
-    current.memo,
-    ...Object.values(current.notes),
-    timeline(current.history, t),
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-  const shareText = current.shared.map((d) => d.title + '\n' + d.body).join('\n\n')
+  const clues = clueText(t, story)
+  const shareText = sharedText(current)
   const print = (title: string, text: string) => {
     if (!printText(title, text)) warn(t('Autorise la fenêtre d’impression pour ce site.'))
   }
@@ -329,14 +297,40 @@ function FieldKit({ game, current, refresh }: { game: GameRow; current: Summary;
           )}
         </Section>
         <div className="space-y-6">
-          <Section title={t('Deux dossiers à imprimer')}>
+          <Section title={t('À imprimer')}>
             <Button
               variant="outline"
-              onClick={() => print(t('Réservé au gardien') + ' · ' + story.meta.title, keeperText)}
+              onClick={() =>
+                print(
+                  t('Réservé au gardien') + ' · ' + story.meta.title,
+                  [keeperText(t, story, current), timeline(current.history, t)].filter(Boolean).join('\n\n'),
+                )
+              }
             >
               <Printer />
               {t('Dossier privé')}
             </Button>
+            <Button
+              variant="outline"
+              disabled={!clues}
+              onClick={() => print(t('Indices du gardien') + ' · ' + story.meta.title, clues)}
+            >
+              <Printer />
+              {t('Indices du gardien')}
+            </Button>
+            <div className="flex flex-col items-start gap-2">
+              {current.party.map((person, index) => (
+                <Button
+                  className="h-auto max-w-full whitespace-normal text-left"
+                  key={index}
+                  variant="outline"
+                  onClick={() => print(person.name, sheetText(t, person))}
+                >
+                  <Printer />
+                  {t('Fiche de {name}', { name: person.name })}
+                </Button>
+              ))}
+            </div>
             <p className="text-sm">
               {t('Le dossier des joueurs contient uniquement les textes remis à toute la table.')}
             </p>

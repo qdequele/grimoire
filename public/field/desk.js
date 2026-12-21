@@ -33,6 +33,37 @@ function fold(parent, title, body) {
   if (body) add(panel, 'p', body)
   return panel
 }
+// Before check instructions were included in the download, some kits only
+// kept the structured fields. Keep these copies legible until expiry.
+function oldCheck(roll) {
+  if (!roll) return ''
+  return [
+    roll.label,
+    roll.type,
+    roll.options?.join(' / '),
+    roll.san,
+    roll.dice,
+    roll.difficulty,
+    roll.bonus ? (roll.bonus > 0 ? '+' : '') + roll.bonus : '',
+    roll.against?.npc,
+    roll.against?.skill,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+function destinations(parent, ids) {
+  for (const id of new Set(ids ?? [])) {
+    const next = scenes.find((s) => s.id === id)
+    if (!next) continue
+    const button = add(parent, 'button', '→ ' + next.title)
+    button.type = 'button'
+    button.onclick = () => {
+      if (!book || busy) return
+      el('scene').value = next.id
+      void append('scene', next.id)
+    }
+  }
+}
 function showScene() {
   const target = el('text')
   target.replaceChildren()
@@ -45,7 +76,7 @@ function showScene() {
     add(target, 'h3', step.title)
     for (const text of [
       step.text,
-      step.roll?.label,
+      step.instruction || oldCheck(step.roll),
       step.test,
       step.success,
       step.failure,
@@ -54,10 +85,14 @@ function showScene() {
       step.branch,
     ])
       if (text) add(target, 'p', text)
+    destinations(target, step.goto)
   }
+  for (const check of scene.instructions ?? scene.rolls?.map(oldCheck) ?? [])
+    if (check) add(target, 'p', check)
   for (const note of [...scene.notes, ...scene.notesAfter])
     fold(target, note.title || t('Notes', 'Notes'), note.items.join('\n'))
   if (scene.callout) add(target, 'p', scene.callout)
+  destinations(target, scene.next)
   if (book.kit.notes['scene:' + scene.id]) add(target, 'p', book.kit.notes['scene:' + scene.id])
 }
 function drawLog() {
@@ -94,6 +129,15 @@ function draw() {
       .filter(Boolean)
       .join('\n\n'),
   )
+  if (kit.shared?.length) {
+    const shared = add(brief, 'section')
+    shared.id = 'shared'
+    add(shared, 'h2', t('Déjà remis à toute la table', 'Already shared with everyone'))
+    for (const card of kit.shared) {
+      add(shared, 'h3', card.title)
+      add(shared, 'p', card.body)
+    }
+  }
   const team = fold(brief, t('Investigateurs', 'Investigators'))
   for (const p of kit.party) {
     add(team, 'h3', p.name)
@@ -135,11 +179,16 @@ function draw() {
   drawLog()
   const more = el('etc')
   const clues = fold(more, t('Pistes et indices', 'Clues and leads'))
-  for (const k of story.knowledge) add(clues, 'p', [k.need, k.best, k.backup].filter(Boolean).join('\n'))
-  for (const c of story.investigation?.clues ?? [])
-    add(clues, 'p', [c.text, c.source, c.backup].filter(Boolean).join('\n'))
+  if (story.clueText) add(clues, 'p', story.clueText)
+  else {
+    for (const k of story.knowledge) add(clues, 'p', [k.need, k.best, k.backup].filter(Boolean).join('\n'))
+    for (const c of story.investigation?.clues ?? [])
+      add(clues, 'p', [c.text, c.source, c.backup].filter(Boolean).join('\n'))
+  }
   for (const p of story.npcs)
     fold(more, p.name, [p.role, p.description, p.personality, ...p.knows].filter(Boolean).join('\n'))
+  if (story.handouts.length || kit.assets.length)
+    add(more, 'h2', t('Documents du scénario · réservés au gardien', 'Source material · Keeper only'))
   for (const doc of story.handouts) fold(more, doc.title, doc.text)
   for (const asset of kit.assets) {
     const box = fold(more, asset.path)

@@ -3,6 +3,10 @@ import { Dices, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
+import { useCharacters } from '@/characters/api'
+import type { StoryRoll } from '@/tools/scenarios/stories'
+import { characteristicName, skillOf } from '@/tools/scenarios/rollText'
+import { checkDefaults, checkGoal } from './authored'
 import { targetFor } from '@/engine/dice'
 import { skillName, useT } from '@/i18n/t'
 import { netLabel, subjectName } from '@/companion/rolls'
@@ -10,27 +14,50 @@ import { Section } from './Common'
 import { canRetry, groupResult, type Audience, type CheckKind, type Point, type Request } from './model'
 import type { Room } from './api'
 
-function Ask({ session, act, busy }: Room) {
+type Preset = { preset?: StoryRoll; clearPreset?: () => void }
+
+function Ask({ session, act, busy, preset, clearPreset }: Room & Preset) {
   const t = useT()
   const seats = session.seats?.filter((s) => s.status !== 'waiting') ?? []
+  const initial = preset && checkDefaults(t, preset)
+  const sheets = useCharacters()
+  const [option, chooseOption] = useState(preset?.options?.[0])
   const [confirm, ask] = useState(false)
-  const [kind, setKind] = useState<CheckKind>('single')
-  const [label, setLabel] = useState('')
+  const [kind, setKind] = useState<CheckKind>(initial?.kind ?? 'single')
+  const [label, setLabel] = useState(initial?.label ?? '')
   const [audience, setAudience] = useState<Audience>('seat')
-  const [selection, select] = useState<string[]>([])
+  const [selection, select] = useState<string[]>(() =>
+    initial?.kind === 'group' ? seats.map((s) => s.id) : preset && seats.length === 1 ? [seats[0].id] : [],
+  )
   const [values, change] = useState<Record<string, number>>({})
-  const [difficulty, setDifficulty] = useState(1)
-  const [net, setNet] = useState(0)
-  const [cost, setCost] = useState(0)
+  const [difficulty, setDifficulty] = useState(initial?.difficulty ?? 1)
+  const [net, setNet] = useState(initial?.net ?? 0)
+  const [cost, setCost] = useState(initial?.cost ?? 0)
   const [field, setField] = useState<Point>('san')
-  const multi = kind === 'opposed' || kind === 'group'
+  const npc = kind === 'opposed' && !!preset?.against?.npc
+  const multi = (kind === 'opposed' && !npc) || kind === 'group'
   const targets = seats
     .filter((s) => selection.includes(s.id))
     .map((s) => ({
       seat: s.id,
-      goal: values[s.id] ?? (kind === 'san' ? s.stats.san : kind === 'luck' ? s.stats.chance : 50),
+      goal:
+        values[s.id] ??
+        (preset && kind === initial?.kind
+          ? (checkGoal(preset, s, sheets.data?.find((c) => c.id === s.character)?.data, option) ?? 0)
+          : kind === 'san'
+            ? s.stats.san
+            : kind === 'luck'
+              ? s.stats.chance
+              : 50),
     }))
-  const valid = kind === 'opposed' ? targets.length === 2 : multi ? targets.length >= 2 : targets.length === 1
+  const valid =
+    (npc
+      ? targets.length === 1
+      : kind === 'opposed'
+        ? targets.length === 2
+        : multi
+          ? targets.length >= 2
+          : targets.length === 1) && targets.every((r) => r.goal > 0 && r.goal <= 200)
   const skills = [...new Set(seats.flatMap((s) => Object.keys(s.skills ?? {})))].sort()
   const kinds: Record<CheckKind, string> = {
     single: t('Compétence'),
@@ -63,7 +90,7 @@ function Ask({ session, act, busy }: Room) {
               valid &&
               (await act('request', {
                 targets,
-                kind,
+                kind: npc ? 'single' : kind,
                 label: label.trim() || kinds[kind],
                 difficulty,
                 net,
@@ -71,8 +98,10 @@ function Ask({ session, act, busy }: Room) {
                 cost: audience === 'keeper' ? 0 : cost,
                 consequence: field,
               }))
-            )
+            ) {
               setLabel('')
+              clearPreset?.()
+            }
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -83,6 +112,7 @@ function Ask({ session, act, busy }: Room) {
                 value={kind}
                 onChange={(e) => {
                   setKind(e.target.value as CheckKind)
+                  setCost(e.target.value === initial?.kind ? initial.cost : 0)
                   select([])
                   change({})
                   setLabel('')
@@ -108,6 +138,34 @@ function Ask({ session, act, busy }: Room) {
               </NativeSelect>
             </label>
           </div>
+          {kind === 'san' && initial?.manualLoss && (
+            <p>{t('Résous cette perte de SAN sur papier et reporte-la une seule fois sur la fiche.')}</p>
+          )}
+          {npc && (
+            <p>
+              {t(
+                'Lance les dés du PNJ sur papier. La demande concerne uniquement l’investigateur. Compare les deux résultats.',
+              )}
+            </p>
+          )}
+          {preset && preset.options && preset.options.length > 1 && kind === initial?.kind && (
+            <NativeSelect
+              aria-label={t('Action proposée')}
+              value={option}
+              onChange={(e) => {
+                const key = e.target.value
+                chooseOption(key)
+                setLabel(preset.type === 'characteristic' ? characteristicName(t, key) : skillOf(t, key))
+                change({})
+              }}
+            >
+              {preset.options.map((key) => (
+                <option value={key} key={key}>
+                  {preset.type === 'characteristic' ? characteristicName(t, key) : skillOf(t, key)}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
           {kind !== 'san' && kind !== 'luck' && skills.length > 0 && (
             <NativeSelect
               className="w-full"
@@ -433,7 +491,7 @@ function Row({ room, check: r, reply }: { room: Room; check: Request; reply?: (i
   )
 }
 
-export function Checks(room: Room & { quiet?: boolean }) {
+export function Checks(room: Room & Preset & { quiet?: boolean }) {
   const t = useT()
   const [recent, remember] = useState<string>()
   const list = (room.session.checks ?? []).filter(

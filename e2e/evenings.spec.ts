@@ -1,39 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { unzipSync, strFromU8 } from 'fflate'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { cleanPicture } from '../supabase/functions/session-image/clean.ts'
 import { localCatalog } from './catalog.ts'
-import { signUp } from './helpers.ts'
-
-async function openSession(page: Page) {
-  await signUp(page)
-  await page.goto('/first-game')
-  await page.getByText('Folklorique', { exact: true }).click()
-  await page.getByRole('button', { name: 'Préparer cette histoire' }).click()
-  await page.getByRole('button', { name: 'Lancer la partie' }).click()
-  await page.getByRole('button', { name: 'Commencer la partie' }).click()
-  const game = page.frameLocator('iframe[title="Partie"]')
-  await game.getByRole('button', { name: 'Séance', exact: true }).click()
-  const room = page.getByRole('dialog')
-  await room.getByRole('button', { name: 'Ouvrir l’accueil' }).click()
-  await expect(room.locator('code')).toHaveText(/\/join\//)
-  return room
-}
-
-async function join(page: Page, browser: Browser, nickname = 'Morgan', readyCount = 1) {
-  const room = page.getByRole('dialog')
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  await phone.goto(await room.locator('code').innerText())
-  await phone.getByLabel('Ton prénom ou pseudonyme').fill(nickname)
-  await phone.getByLabel('Ton investigateur').selectOption({ index: 1 })
-  await phone.getByRole('button', { name: 'Demander cette place' }).click()
-  await expect(phone.getByText('En attente du gardien')).toBeVisible()
-  await room.getByRole('button', { name: 'Accepter' }).click()
-  await phone.getByRole('button', { name: 'Je suis prêt' }).click()
-  await expect(room.getByText('Prêt', { exact: true })).toHaveCount(readyCount)
-  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-  return phone
-}
+import { joinSession, openSession, signUp } from './helpers.ts'
 
 test('approves a player, delivers private evidence, resolves a physical roll and saves a checkpoint', async ({
   page,
@@ -41,7 +11,7 @@ test('approves a player, delivers private evidence, resolves a physical roll and
 }) => {
   test.setTimeout(75_000)
   const room = await openSession(page)
-  const phone = await join(page, browser)
+  const phone = await joinSession(page, browser)
   await room.getByRole('button', { name: 'Commencer la séance' }).click()
   await room.getByRole('button', { name: 'Messages' }).click()
   await room.getByLabel('Destinataire').selectOption({ index: 1 })
@@ -156,7 +126,7 @@ test('writes a case, keeps changes private until publication, and restores an ed
 test('rejoins a remote board, recovers a redacted room, and keeps audio opt-in', async ({ page, browser }) => {
   test.setTimeout(75_000)
   const room = await openSession(page)
-  const phone = await join(page, browser)
+  const phone = await joinSession(page, browser)
   const audio: string[] = []
   phone.on('request', (req) => {
     if (req.url().includes('/sons/')) audio.push(req.url())
@@ -291,7 +261,7 @@ test('reviews an evening, shares one frozen recap, then attaches the game and sc
 }) => {
   test.setTimeout(75_000)
   const room = await openSession(page)
-  const phone = await join(page, browser)
+  const phone = await joinSession(page, browser)
   await room.getByRole('button', { name: 'Commencer la séance' }).click()
   await room.getByRole('button', { name: 'Fin de séance' }).click()
   await room.getByLabel(/Pistes à reprendre/).fill('Secret du gardien')
@@ -430,7 +400,7 @@ test('keeps new media private through upload and exports a portable credited edi
 test('a rotated lobby link lets the same phone recover its approved place', async ({ page, browser }) => {
   test.setTimeout(60_000)
   const room = await openSession(page)
-  const phone = await join(page, browser)
+  const phone = await joinSession(page, browser)
   const old = await room.locator('code').innerText()
   const rotate = room.getByRole('button', { name: 'Renouveler le lien' })
   await rotate.click()
@@ -474,6 +444,16 @@ test('rejects low storage and locks an open notebook across sign-out and a diffe
   await expect(notebook.locator('#log li')).toHaveCount(1)
   await page.getByRole('button', { name: 'Compte', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Se déconnecter' }).click()
+  const warning = page.getByRole('dialog', { name: 'Effacer les carnets hors ligne ?' })
+  await expect(warning).toContainText('Exporter les notes')
+  await warning.getByRole('button', { name: 'Annuler' }).click()
+  await expect(notebook.locator('#log li')).toContainText('Ne pas laisser sur cet appareil')
+  const download = notebook.waitForEvent('download')
+  await notebook.getByRole('button', { name: 'Exporter les notes' }).click()
+  expect((await download).suggestedFilename()).toBe('grimoire-notes.txt')
+  await page.getByRole('button', { name: 'Compte', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Se déconnecter' }).click()
+  await warning.getByRole('button', { name: 'Effacer et se déconnecter' }).click()
   await expect(notebook.getByLabel('Aller à la scène')).toBeHidden()
   await expect(notebook.locator('#log li')).toHaveCount(0)
   await expect
@@ -623,7 +603,7 @@ test('takes the last train from a failed rehearsal to a private phone handout an
   await page.frameLocator('iframe[title="Partie"]').getByRole('button', { name: 'Séance', exact: true }).click()
   const room = page.getByRole('dialog')
   await room.getByRole('button', { name: 'Ouvrir l’accueil' }).click()
-  const phone = await join(page, browser)
+  const phone = await joinSession(page, browser)
   await room.getByRole('button', { name: 'Commencer la séance' }).click()
   await room.getByRole('button', { name: 'Indices', exact: true }).click()
   const first = room.getByRole('article').filter({ hasText: 'Nos noms figurent sur le billet' })
@@ -725,7 +705,7 @@ test('carries a wound forward, records recovery and allows an audited skill corr
 }) => {
   test.setTimeout(75_000)
   const room = await openSession(page)
-  const phone = await join(page, browser)
+  const phone = await joinSession(page, browser)
   await room.getByRole('button', { name: 'Commencer la séance' }).click()
   await room.getByRole('button', { name: 'Fin de séance' }).click()
   await room.getByRole('button', { name: 'Terminer la séance' }).click()
@@ -771,8 +751,8 @@ test('keeps a private delivery out of a second phone while both edit a shared hy
 }) => {
   test.setTimeout(75_000)
   const room = await openSession(page)
-  const first = await join(page, browser)
-  const second = await join(page, browser, 'Kris', 2)
+  const first = await joinSession(page, browser)
+  const second = await joinSession(page, browser, 'Kris', 2)
   const delivered: Promise<string>[] = []
   second.on('response', (response) => {
     if (response.url().includes('/rest/v1/rpc/')) delivered.push(response.text().catch(() => ''))

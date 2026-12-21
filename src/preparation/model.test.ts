@@ -47,6 +47,19 @@ describe('first game preparation', () => {
     expect(duration('2 sessions of 4 hours')).toEqual({ sessions: 2, min: 4, max: 4 })
     expect(duration('One evening')).toBeNull()
     expect(duration('4-1h')).toBeNull()
+    for (const text of ['45 min', '45 minutes', '45mins']) {
+      expect(duration(text)).toEqual({ sessions: 1, min: 0.75, max: 0.75 })
+    }
+    for (const text of ['90 min', '1 h 30', '1h30', '1 heure 30 minutes', '1 hour 30 min']) {
+      expect(duration(text)).toEqual({ sessions: 1, min: 1.5, max: 1.5 })
+    }
+    expect(duration('45–60 minutes')).toEqual({ sessions: 1, min: 0.75, max: 1 })
+    expect(duration('45 min to 1 h 30')).toEqual({ sessions: 1, min: 0.75, max: 1.5 })
+    expect(duration('2 soirées de 1h15 à 2h')).toEqual({ sessions: 2, min: 1.25, max: 2 })
+    expect(duration('3 sessions of 90 minutes')).toEqual({ sessions: 3, min: 1.5, max: 1.5 })
+    for (const unknown of ['0 min', '2h65', '2', '45-30 min', '45 min maybe', '0 sessions of 45 min']) {
+      expect(duration(unknown)).toBeNull()
+    }
     expect(fit(silent.story, { ...defaults, hours: 2 }).time).toBe('tight')
     const multi = choices.find((c) => c.id === 'le-livre-de-l-envers')!
     expect(fit(multi.story, defaults).time).toBe('many')

@@ -28,7 +28,14 @@ export interface Catalog {
       reason: string
       created: string
     }>
-    reviews: Array<{ id: string; listing: string; body: string; spoiler: boolean; state: 'submitted' | 'visible' }>
+    reviews: Array<{
+      id: string
+      listing: string
+      body: string
+      spoiler: boolean
+      version: number
+      state: 'submitted' | 'visible'
+    }>
   }
   target?: string
 }
@@ -46,14 +53,22 @@ export function useCatalog() {
 
 export type Shelf = ReturnType<typeof useCatalog>
 
+type PlayerFeedback = {
+  state: 'new' | 'submitted' | 'visible' | 'removed' | 'withdrawn'
+  scope?: string
+  body?: string
+  spoiler?: boolean
+  version?: number
+}
+
 export function usePlayedReview(session: string, seat: string, code: string, device: string) {
-  return useLedger<{ state: 'new' | 'submitted' | 'visible' | 'removed' | 'withdrawn' } | null>(
+  return useLedger<PlayerFeedback | null>(
     ['played-review', session, seat],
     async (action = 'get', input = {}) => {
       const { data } = await supabase
         .rpc('played_review', { p_code: code, p_device: device, p_action: action, p_data: input as Json })
         .throwOnError()
-      return data as { state: 'new' | 'submitted' | 'visible' | 'removed' | 'withdrawn' } | null
+      return data as PlayerFeedback | null
     },
   )
 }

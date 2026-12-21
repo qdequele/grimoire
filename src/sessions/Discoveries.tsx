@@ -6,18 +6,19 @@ import { useT } from '@/i18n/t'
 import type { KeeperStory } from '@/preparation/story'
 import type { Room } from './api'
 import { Section } from './Common'
-import { leads } from './leads'
+import { leads, sceneRoutes } from './leads'
 
 export function Discoveries({ room, story, scene }: { room: Room; story: KeeperStory; scene?: string }) {
   const t = useT()
   const graph = story.investigation!
-  const states = leads(graph, room.session.discoveries)
+  const states = leads(graph, room.session.discoveries, sceneRoutes(story))
   const [picked, select] = useState('')
   const [body, edit] = useState('')
   const [to, set] = useState('')
   const [preview, ask] = useState(false)
   const labels = {
     hidden: t('Pas encore accessible'),
+    detached: t('Hors parcours · à improviser'),
     available: t('Disponible'),
     found: t('Découvert'),
     shared: t('Partagé'),
@@ -46,6 +47,7 @@ export function Discoveries({ room, story, scene }: { room: Room; story: KeeperS
                 {graph.conclusions.find((c) => c.id === clue.conclusion)?.title}
               </h4>
               <p className="font-serif text-lg whitespace-pre-wrap">{clue.text}</p>
+              {clue.source && <p className="text-sm">{t('Source principale')} · {clue.source}</p>}
               {clue.backup && <p className="text-sm text-gold">{clue.backup}</p>}
               <div className="flex flex-wrap gap-2">
                 {status !== 'shared' && (

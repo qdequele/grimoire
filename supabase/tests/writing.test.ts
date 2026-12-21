@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { z } from 'zod'
 import { keeper, uuid } from './table-fixture.ts'
 import { manuscript } from './writing-fixture.ts'
 
@@ -71,7 +72,19 @@ test('shows missing scene IDs, requires replacements, and migrates an engine sav
         scene: 'opening',
         party: [],
         done: ['opening'],
-        legacy: { scen: { [m.body.meta.id]: { scene: 'opening', done: { opening: true } } } },
+        legacy: {
+          scen: {
+            [m.body.meta.id]: {
+              scene: 'opening',
+              done: { opening: true },
+              active: 'a',
+              groups: [
+                { id: 'a', scene: 'opening' },
+                { id: 'b', scene: 'opening' },
+              ],
+            },
+          },
+        },
       },
     })
     .select('id')
@@ -92,9 +105,24 @@ test('shows missing scene IDs, requires replacements, and migrates an engine sav
   expect(data.state).toMatchObject({
     scene: 'platform',
     done: ['platform'],
-    legacy: { scen: { [m.body.meta.id]: { scene: 'platform', done: { platform: true } } } },
+    legacy: {
+      scen: {
+        [m.body.meta.id]: {
+          scene: 'platform',
+          done: { platform: true },
+          groups: [
+            { id: 'a', scene: 'platform' },
+            { id: 'b', scene: 'platform' },
+          ],
+        },
+      },
+    },
   })
   expect((await ask(comparison.version, { opening: 'platform' })).error?.message).toBe('game_changed')
+  expect(
+    (await db.rpc('save_game_state', { p_game: g.id, p_state: { scene: 'opening' }, p_removed: [] })).error
+      ?.message,
+  ).toBe('game_changed')
 })
 
 test('stages complete images without changing the last playable edition or its referenced pack', async () => {
@@ -139,10 +167,10 @@ test('keeps rights information independent of editable imported fields', async (
     .from('stories')
     .insert({
       owner_id: m.owner_id,
-      content: {
+      content: z.json().parse({
         ...m.body,
         meta: { ...m.body.meta, source: 'An imported work', license: 'private', author: 'Eve' },
-      },
+      }),
     })
     .select('id')
     .single()

@@ -3,17 +3,33 @@ import { langCode } from '@/stories/languages'
 import type { Settings } from './model'
 import { readStory, type KeeperStory } from './story'
 
-/** Treat unknown prose conservatively. Never collapse a two-evening case into
- * the number of hours printed for a single session. */
+/** Normalise explicit durations in minutes before comparing fractional hours.
+ * A bare first bound inherits the unit of the second, e.g. 45–60 min. */
+function minutes(text: string, inherited?: 'min' | 'h') {
+  const hours = text.match(/^(\d+)\s*(?:h|hrs?|heures?|hours?)\s*(?:(\d{1,2})\s*(?:min(?:ute)?s?)?)?$/)
+  if (hours) {
+    const rest = Number(hours[2] ?? 0)
+    return rest < 60 ? Number(hours[1]) * 60 + rest : NaN
+  }
+  const mins = text.match(/^(\d+)\s*min(?:ute)?s?$/)
+  if (mins) return Number(mins[1])
+  if (inherited && /^\d+$/.test(text)) return Number(text) * (inherited === 'min' ? 1 : 60)
+  return NaN
+}
+
 export function duration(value?: string) {
-  const match = value?.trim().toLowerCase().match(
-    /^(?:(\d+)\s+(?:séances?|sessions?)\s+(?:(?:de|of)\s+)?)?(\d+)\s*(?:[-–—à]\s*(\d+)\s*)?(?:h|heures?|hours?)$/,
-  )
-  if (!match) return null
-  const sessions = Number(match[1] ?? 1)
-  const min = Number(match[2])
-  const max = Number(match[3] ?? min)
-  return sessions > 0 && min > 0 && max >= min ? { sessions, min, max } : null
+  const raw = value?.toLowerCase().trim()
+  if (!raw) return null
+  const prefix = raw.match(/^(\d+)\s+(?:séances?|sessions?|soirées?|evenings?)\s+(?:(?:de|of)\s+)?/)
+  const sessions = Number(prefix?.[1] ?? 1)
+  const bounds = raw.slice(prefix?.[0].length ?? 0).split(/\s*(?:[-–—à]|\bto\b)\s*/)
+  if (bounds.length > 2) return null
+  const last = bounds.at(-1)!
+  const max = minutes(last)
+  const min =
+    bounds.length === 1 ? max : minutes(bounds[0], /\d\s*min/.test(last) && !last.includes('h') ? 'min' : 'h')
+  if (![sessions, min, max].every((n) => Number.isSafeInteger(n) && n > 0) || min > max) return null
+  return { sessions, min: min / 60, max: max / 60 }
 }
 
 const tones: Record<Settings['tone'], RegExp> = {

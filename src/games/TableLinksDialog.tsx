@@ -28,15 +28,21 @@ function useLinkActions(gameId: string) {
   const t = useT()
   const create = useCreateLink()
   const revoke = useRevokeLink()
-  const fail = (e: unknown) => toast.error(t((e as Error).message))
+  const fail = (e: unknown) =>
+    toast.error(
+      (e as Error).message === 'seat_taken'
+        ? t('Cet investigateur a déjà une place dans la séance.')
+        : t((e as Error).message),
+    )
   return {
     busy: create.isPending || revoke.isPending,
-    create: (characterId?: string) => create.mutateAsync({ gameId, characterId }).catch(fail),
+    create: (characterId?: string, allowCreation = false) =>
+      create.mutateAsync({ gameId, characterId, allowCreation }).catch(fail),
     revoke: (link: TableLink) => revoke.mutateAsync({ linkId: link.id, gameId }).catch(fail),
     replace: async (link: TableLink) => {
       try {
         await revoke.mutateAsync({ linkId: link.id, gameId })
-        await create.mutateAsync({ gameId })
+        await create.mutateAsync({ gameId, allowCreation: link.allow_creation })
       } catch (e) {
         fail(e)
       }
@@ -93,8 +99,8 @@ function MemberRow({ gameId, member, link }: { gameId: string; member: TableMemb
 }
 
 /**
- * "Players at the table": the table link (anyone can join and create an investigator) and one
- * personal link per investigator. Opened from the game screen's toolbar, above the engine iframe.
+ * Shared documents and public rolls, opt-in creation before play and individual invitations.
+ * Session seats take precedence over personal links.
  */
 export function TableLinksDialog({ gameId, party, open, onOpenChange, openLobby }: {
   openLobby?: () => void
@@ -104,8 +110,9 @@ export function TableLinksDialog({ gameId, party, open, onOpenChange, openLobby 
   onOpenChange: (open: boolean) => void
 }) {
   const t = useT()
-  const links = useGameLinks(gameId)
+  const links = useGameLinks(gameId, open)
   const a = useLinkActions(gameId)
+  const [allowCreation, setAllowCreation] = useState(false)
   const tableLink = links.data?.find((l) => l.character_id === null)
   const personal = (id: string) => links.data?.find((l) => l.character_id === id)
 
@@ -120,9 +127,20 @@ export function TableLinksDialog({ gameId, party, open, onOpenChange, openLobby 
           <DialogTitle className="font-heading text-2xl font-normal">{t('Liens des joueurs')}</DialogTitle>
           <span className="deco-rule" />
           <DialogDescription className="font-serif text-base text-muted-foreground">
-            {t('Les joueurs ouvrent un lien sur leur téléphone ou leur ordinateur pour suivre leur investigateur. En ligne, copie-le dans votre salon (Discord…).')}
+            {t(
+              'Pour jouer ensemble, ouvre l’accueil dans « Séance » et approuve chaque place. Envoie les liens personnels en privé uniquement.',
+            )}
           </DialogDescription>
-          <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-3 right-3" aria-label={t('Fermer')} />}>
+          <DialogClose
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="absolute top-3 right-3"
+                aria-label={t('Fermer')}
+              />
+            }
+          >
             <X />
           </DialogClose>
         </header>
@@ -130,33 +148,67 @@ export function TableLinksDialog({ gameId, party, open, onOpenChange, openLobby 
           {t('Séance')} · {t('Places')} · {t('Jets')} · {t('Messages')}
         </Button>}
 
+        {links.isError && (
+          <Button variant="outline" onClick={() => void links.refetch()}>{t('Réessayer')}</Button>
+        )}
         <section className="flex flex-col gap-3">
           <h3 className="eyebrow">{t('Lien de la table')}</h3>
-          <p className="text-sm text-muted-foreground">{t('Pour toute la table : chacun choisit ou crée son investigateur.')}</p>
-          {links.isPending ? (
+          <p className="text-sm text-muted-foreground">
+            {t('Documents et jets publics, sans accès aux fiches.')}
+          </p>
+          {links.isPending || links.isFetching ? (
             <Skeleton className="mx-auto size-52" />
-          ) : tableLink ? (
+          ) : links.isError ? null : tableLink ? (
             <>
+              {tableLink.allow_creation && (
+                <p className="text-center text-sm text-gold">{t('Création autorisée hors séance')}</p>
+              )}
               <LinkQr link={tableLink} />
               <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="outline" onClick={() => a.copy(tableLink)}><Copy /> {t('Copier')}</Button>
+                <Button variant="outline" onClick={() => a.copy(tableLink)}>
+                  <Copy /> {t('Copier')}
+                </Button>
                 <Button variant="ghost" disabled={a.busy} onClick={() => a.replace(tableLink)}>
                   <RefreshCw /> {t('Révoquer et remplacer')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={a.busy}
+                  onClick={() => {
+                    setAllowCreation(false)
+                    void a.revoke(tableLink)
+                  }}
+                >
+                  <Link2Off /> {t('Révoquer le lien')}
                 </Button>
               </div>
             </>
           ) : (
-            <Button className="self-center" disabled={a.busy} onClick={() => a.create()}>
-              <Plus /> {t('Créer le lien de la table')}
-            </Button>
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={allowCreation}
+                  onChange={(e) => setAllowCreation(e.target.checked)}
+                />
+                {t('Autoriser la création de nouveaux investigateurs avant la séance')}
+              </label>
+              <Button
+                className="self-center"
+                disabled={a.busy}
+                onClick={() => a.create(undefined, allowCreation)}
+              >
+                <Plus /> {t('Créer le lien de la table')}
+              </Button>
+            </>
           )}
         </section>
 
         <section className="flex flex-col gap-1">
           <h3 className="eyebrow">{t('Liens personnels')}</h3>
           <p className="text-sm text-muted-foreground">{t('Un lien par investigateur : il ne montre que sa fiche.')}</p>
-          {party.length ? (
-            <ul className="mt-1 flex flex-col">
+          {links.isPending || links.isError ? null : party.length ? (
+            <ul className="mt-1 flex flex-col" hidden={links.isFetching}>
               {party.map((m) => <MemberRow key={m.id} gameId={gameId} member={m} link={personal(m.id)} />)}
             </ul>
           ) : (

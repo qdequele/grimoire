@@ -14,6 +14,8 @@ export interface GameState {
   legacy?: LegacyState
   /** Server time (ms) of the last save_game_state: phone points written after it are newer than `legacy`. */
   serverSavedAt?: number
+  /** Shared with approved field decisions and edition switches. */
+  playRevision?: number
 }
 
 export type GameRow = Omit<Tables<'games'>, 'state'> & {
@@ -46,6 +48,8 @@ export function useMyGames() {
 export function useGame(id: string | undefined) {
   return useQuery({
     queryKey: gameKeys.one(id ?? ''),
+    // Another tab may have applied a field decision inside the default cache window.
+    refetchOnMount: 'always',
     enabled: !!id,
     queryFn: async () => {
       const [row, edition] = await Promise.all([

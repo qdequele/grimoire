@@ -5,6 +5,7 @@ import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
 import { KeeperReader } from '@/tools/scenarios/ScenarioPage'
 import { anchor, namesOf, StoryNames, StoryText } from '@/tools/scenarios/StoryText'
+import { sceneRoutes } from '@/sessions/leads'
 import type { Draft } from './model'
 import type { KeeperStory } from './story'
 import type { Edit } from './useDraftEditor'
@@ -38,6 +39,61 @@ export function Notes({ label, noteKey, draft, edit }: { label: string; noteKey:
 }
 
 type Depth = 'short' | 'long' | 'all'
+
+/** Keeper-only guidance. The public story reader never receives this panel. */
+function CluePaths({ story, short }: { story: KeeperStory; short: boolean }) {
+  const t = useT()
+  const graph = story.investigation
+  if (!graph?.conclusions.length && !graph?.clues.length) return null
+  const routes = sceneRoutes(story)
+  const conclusions = new Map(graph.conclusions.map((c) => [c.id, c.title]))
+  const scenes = new Map(story.acts.flatMap((act) => act.scenes.map((s) => [s.id, s.title] as const)))
+  const backup = graph.clues.find((c) => !c.decoy && c.backup && routes.has(c.scene) && !c.requires.length)
+  return (
+    <section className="space-y-3">
+      <h3 className="eyebrow">{t('Le chemin des indices')}</h3>
+      <ul className="space-y-1 font-heading text-xl">
+        {graph.conclusions.map((c) => (
+          <li key={c.id}>{c.title}</li>
+        ))}
+      </ul>
+      {short && backup?.backup && (
+        <p className="font-serif text-lg text-gold">
+          {t('Piste de secours')} · <StoryText text={backup.backup} />
+        </p>
+      )}
+      {!short &&
+        graph.clues.map((c) => (
+          <article className="space-y-1 border-l border-gold/40 pl-4 font-serif text-lg" key={c.id}>
+            <p className="eyebrow">
+              {scenes.get(c.scene) ?? c.scene}
+              {!routes.has(c.scene) && <> · {t('Hors parcours · à improviser')}</>}
+              {c.decoy && <> · {t('Fausse piste')}</>}
+            </p>
+            <strong>
+              <StoryText text={c.text} />
+            </strong>{' '}
+            → {conclusions.get(c.conclusion) ?? c.conclusion}
+            {!!c.requires.length && (
+              <p>
+                {t('Prérequis')} · {c.requires.map((id) => conclusions.get(id) ?? id).join(' · ')}
+              </p>
+            )}
+            {c.source && (
+              <p>
+                {t('Source principale')} · <StoryText text={c.source} />
+              </p>
+            )}
+            {c.backup && (
+              <p className="text-gold">
+                {t('Piste de secours')} · <StoryText text={c.backup} />
+              </p>
+            )}
+          </article>
+        ))}
+    </section>
+  )
+}
 
 export function Briefing({ story, draft, edit }: { story: KeeperStory; draft: Draft; edit: Edit }) {
   const t = useT()
@@ -76,8 +132,18 @@ export function Briefing({ story, draft, edit }: { story: KeeperStory; draft: Dr
           )
         })}
       </div>
-      {orphaned.map((key) => <Notes key={key} label={t('Scène absente du scénario · {id}', { id: key.slice(6) })}
-        noteKey={key} draft={draft} edit={edit} />)}
+      {orphaned.map((key) => (
+        <Notes
+          key={key}
+          label={t('Scène absente du scénario · {id}', { id: key.slice(6) })}
+          noteKey={key}
+          draft={draft}
+          edit={edit}
+        />
+      ))}
+      <StoryNames value={{ ...names, follow }}>
+        <CluePaths story={story} short={depth === 'short'} />
+      </StoryNames>
       {depth === 'all' ? (
         <KeeperReader story={story} annotation={(scene) => (
           <Notes label={t('Note privée · {title}', { title: scene.title })} noteKey={`scene:${scene.id}`} draft={draft} edit={edit} />

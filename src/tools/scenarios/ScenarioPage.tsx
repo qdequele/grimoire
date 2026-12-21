@@ -2,59 +2,21 @@ import { Play, Printer } from 'lucide-react'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { netLabel } from '@/companion/rolls'
+import { characteristicName, rollText, skillOf } from './rollText'
 import { LinkButton } from '@/landing/parts'
-import { skillName, useT, type T } from '@/i18n/t'
+import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
-import { CHARACTERISTIC_INFO, type Characteristic } from '@/rules/d100'
 import type { Lang } from '@/settings/lang'
 import { TOOL_PATHS } from '../pages'
 import { ToolLayout } from '../ToolLayout'
 import { anchor, namesOf, StoryNames, StoryText } from './StoryText'
-import { preloadStory, storyExists, storyIfLoaded, type FlowStep, type NoteBlock, type Npc, type PublicStory, type Scene, type StoryRoll } from './stories'
+import { preloadStory, storyExists, storyIfLoaded, type FlowStep, type NoteBlock, type Npc, type PublicStory, type Scene } from './stories'
 
 // One original story as a public page, whole: the pitch for everyone, then the keeper's part (secret,
 // scenes with their read-aloud text and flow, NPCs, handouts), printable. The page is in the story's
 // own language. Stories are CC BY: the licence is stated at the end.
 
 const langOf = (story: { meta: { lang: string } }): Lang => (story.meta.lang === 'en' ? 'en' : 'fr')
-
-function characteristicName(t: T, code: string): string {
-  if (code === 'luck') return t('Chance')
-  if (code === 'san') return 'SAN'
-  const info = CHARACTERISTIC_INFO[code as Characteristic]
-  return info ? t(info.short) : code
-}
-
-function skillOf(t: T, key: string): string {
-  const [id, specialty] = key.split(/:(.*)/)
-  return skillName(t, id, specialty)
-}
-
-/** A roll in words: "Écouter ou Trouver Objet Caché · difficulté majeure". */
-function rollText(t: T, r: StoryRoll, npcName: (id: string) => string): string {
-  const options = (r.options ?? []).map((o) => (r.type === 'characteristic' ? characteristicName(t, o) : skillOf(t, o)))
-  const or = options.join(t(' ou '))
-  let text: string
-  switch (r.type) {
-    case 'luck': text = t('Chance'); break
-    case 'san': text = `SAN ${r.san ?? ''}`.trim(); break
-    case 'damage': text = t('Dégâts {dice}', { dice: r.dice ?? '' }); break
-    case 'group': text = t('Tout le groupe : {skills}', { skills: or }); break
-    case 'opposed':
-      text = r.against?.npc
-        ? t('{skills} contre {npc}', { skills: or, npc: npcName(r.against.npc) + (r.against.skill ? ` (${skillOf(t, r.against.skill)})` : '') })
-        : or
-      break
-    default: text = or
-  }
-  const extras = [
-    r.difficulty === 'hard' && t('difficulté majeure'),
-    r.difficulty === 'extreme' && t('difficulté extrême'),
-    r.bonus && netLabel(t, r.bonus),
-  ].filter(Boolean)
-  return [r.label, text, ...extras].filter(Boolean).join(' · ')
-}
 
 function Prose({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn('flex flex-col gap-2 font-serif text-lg leading-relaxed', className)}>{children}</div>
@@ -168,6 +130,9 @@ export function SceneBlock({ scene, number, story }: { scene: Scene; number: str
           </ol>
         </div>
       ) : null}
+      {scene.rolls?.map((check, i) => <p className="font-serif text-lg text-gold" key={i}>
+        {t('Jet')} · {rollText(t, check, npcName)}
+      </p>)}
       <Notes notes={scene.notesAfter} />
       {scene.callout && (
         <p className="border-l-2 border-gold pl-4 font-serif text-lg italic"><StoryText text={scene.callout} /></p>
@@ -478,4 +443,3 @@ function NotFound() {
     </div>
   )
 }
-

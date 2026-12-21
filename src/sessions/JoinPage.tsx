@@ -114,15 +114,15 @@ function Player({ room, split, retain }: { room: Room; split: boolean; retain: (
           <>
             <p className="whitespace-pre-wrap">{s.agreement}</p>
             <p className="text-sm">{t('Pendant la séance, tu peux demander une pause sans donner de raison.')}</p>
-            <Button
-              variant={ready ? 'outline' : 'default'}
-              disabled={busy}
-              onClick={() => act('ready', { ready: !ready })}
-            >
-              {ready ? t('Prêt · annuler') : t('Je suis prêt')}
-            </Button>
           </>
         )}
+        <Button
+          variant={ready ? 'outline' : 'default'}
+          disabled={busy}
+          onClick={() => act('ready', { ready: !ready })}
+        >
+          {ready ? t('Prêt · annuler') : t('Je suis prêt')}
+        </Button>
         <>
           <Tabs<Mode>
             compact

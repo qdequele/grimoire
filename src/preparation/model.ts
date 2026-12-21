@@ -30,8 +30,8 @@ export const pregenFor = (seat: string) => PREGENS.find((p) => `p:${p.id}` === s
 export function skillsFor(story: KeeperStory): Set<string> {
   const skills = new Set<string>()
   for (const { scenes } of story.acts) {
-    for (const { flow } of scenes) {
-      for (const { roll } of flow) {
+    for (const { flow, rolls } of scenes) {
+      for (const roll of [...flow.map((step) => step.roll), ...rolls]) {
         for (const skill of roll?.options ?? []) skills.add(skill.split(':')[0])
       }
     }
