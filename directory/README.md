@@ -64,7 +64,7 @@ envoyé par e-mail ou SMS ni double authentification, et qui reste disponible po
    Confirme l'adresse une fois (la confirmation n'est demandée qu'à l'inscription : les relecteurs n'en auront pas besoin).
 2. Passe la langue en **English** (Réglages).
 3. Importe l'histoire d'exemple : zippe `stories/the-silent-light/` (`cd stories && zip -r the-silent-light.zip the-silent-light`),
-   ou choisis directement le dossier, dans Histoires → Importer → Packs Grimoire. Elle arrive dans Mes histoires (privée) : c'est « The Silent Light » des cas de test.
+   ou choisis directement le dossier, dans Atelier → Histoires → Importer → Packs Grimoire. Elle arrive dans Atelier → Histoires (privée) : c'est « The Silent Light » des cas de test.
 4. Connecte une fois Claude et ChatGPT avec ce compte et joue les cas de test : Claude demande de confirmer que tu as
    essayé chaque outil.
 5. Ne te connecte pas avec Google sur ce compte : les relecteurs utilisent l'e-mail et le mot de passe.
@@ -88,7 +88,7 @@ public, et colle l'adresse dans `review.demo_recording_url` de `directory/chatgp
 2. ChatGPT : ajouter le connecteur, page d'autorisation Grimoire, Allow.
 3. « Create a short Grimoire story in a fishing village in 1925, for three players. Show me the outline first. »
    Valider le plan, laisser écrire les scènes.
-4. Ouvrir le lien : l'histoire dans Mes histoires, une scène ouverte.
+4. Ouvrir le lien : l'histoire dans Atelier → Histoires, une scène ouverte.
 5. « In The Silent Light, add a short scene at the end of the last act… » puis montrer la scène ajoutée.
 6. Réglages → Applications connectées → Déconnecter.
 

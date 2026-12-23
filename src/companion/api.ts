@@ -73,6 +73,8 @@ async function call<T>(run: () => PromiseLike<{ data: T | null; error: unknown }
 export const companionKeys = {
   all: ['companion'] as const,
   one: (token: string) => [...companionKeys.all, token] as const,
+  /** Its own root: the sheet's refetches don't read it again. */
+  inbox: (token: string, characterId?: string) => ['companion-inbox', token, ...(characterId ? [characterId] : [])] as const,
   /** Its own root: the sheet's refetches (every write) don't read the table again. */
   table: (token: string) => ['companion-table', token] as const,
 }
@@ -82,7 +84,24 @@ const pointsMutationKey = (token: string) => [...companionKeys.one(token), 'poin
 
 const rememberKey = (token: string) => `grimoire-companion-${token}`
 
-/** Remove any old, pre-session picker preference on revocation. */
+/** The investigator this device picked from a table link, if any. */
+export function rememberedCharacter(token: string): string | null {
+  try {
+    return localStorage.getItem(rememberKey(token))
+  } catch {
+    return null
+  }
+}
+
+export function rememberCharacter(token: string, characterId: string): void {
+  try {
+    localStorage.setItem(rememberKey(token), characterId)
+  } catch {
+    /* private mode: the pick just isn't remembered */
+  }
+}
+
+
 export function forgetCharacter(token: string): void {
   try {
     localStorage.removeItem(rememberKey(token))
@@ -507,9 +526,6 @@ export interface DiceRequest { characterId: string; count: number; sides: number
 /** The loss the keeper announces with a SAN roll: on a success, on a failure ("0", "1", "1D6", "1D4+1"). */
 export interface SanRequest { characterId: string; lossOk: string; lossFail: string }
 
-/** What the server takes as a loss (companion_roll_loss). */
-export const isLoss = (v: string) => /^([0-9]{1,2}|[1-9]?D(2|3|4|6|8|10|20|100)(\+[0-9]{1,2})?)$/i.test(v.trim())
-
 /**
  * A SAN roll: the server rolls against the investigator's SAN as it holds it, rolls the loss and
  * takes it off. The answer carries what it cost; the sheet is read again for the new SAN.
@@ -594,6 +610,7 @@ export function useCompanionLive(token: string, channel: string | undefined): bo
       .on('broadcast', { event: 'member' }, () => void qc.invalidateQueries({ queryKey: key }))
       .on('broadcast', { event: 'photo' }, () => void qc.invalidateQueries({ queryKey: key }))
       .on('broadcast', { event: 'items' }, receiveItems.bind(null, qc, token))
+      .on('broadcast', { event: 'inbox' }, () => void qc.invalidateQueries({ queryKey: companionKeys.inbox(token) }))
       .on('broadcast', { event: 'rotate' }, () => void qc.invalidateQueries({ queryKey: key }))
       // The table around the sheet (a computer): hints to read companion_table again.
       .on('broadcast', { event: 'screen' }, () => tableHint(qc, token))
@@ -602,7 +619,10 @@ export function useCompanionLive(token: string, channel: string | undefined): bo
       .subscribe((status) => {
         setLive(status === 'SUBSCRIBED')
         // Changes made while we were not listening.
-        if (status === 'SUBSCRIBED') void qc.invalidateQueries({ queryKey: key })
+        if (status === 'SUBSCRIBED') {
+          void qc.invalidateQueries({ queryKey: key })
+          void qc.invalidateQueries({ queryKey: companionKeys.inbox(token) })
+        }
       })
     return () => {
       setLive(false)

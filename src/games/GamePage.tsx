@@ -17,9 +17,10 @@ import { sample } from '@/play/narrator'
 import { chooseGameCopy, gameWriter, type SaveNotice } from './saves'
 import { gameKeys, useGame, type GameRow, type GameState } from './api'
 import { linkKeys } from './links'
-import { GameSession } from '@/sessions/GameSession'
 import { GameGuide } from './GameGuide'
-import { TableLinksDialog, type TableMember } from './TableLinksDialog'
+import { bindChecks, presetOf } from './authored'
+import { inboxKeys } from './inbox'
+import { TableLinksDialog, type TableMember, type TableOpening } from './TableLinksDialog'
 import { ScreenControl, screenStory } from './screen'
 import { ScreenDialog } from './ScreenDialog'
 import { engineQueue, gameView, inOrder } from './live'
@@ -28,6 +29,7 @@ import { keeperPatch, mergeRow, POINT_FIELDS, type PointField, type PointsWithCh
 import { keeperRoll, rollFeed } from './rolls'
 import { showRollToast } from './RollToast'
 import { rollJournal } from '@/companion/rolls'
+import { readStory } from '@/preparation/story'
 import { parseScreen } from '@/screen/state'
 import { useT } from '@/i18n/t'
 import { CharacterSheetDialog } from '@/characters/CharacterSheetDialog'
@@ -112,8 +114,7 @@ export function GamePage() {
   const characters = useCharacters()
   const [notice, setNotice] = useState<SaveNotice>()
   const [ready, setReady] = useState(false)
-  const [sessionOpen, setSessionOpen] = useState(false)
-  const [tableOpen, setTableOpen] = useState(false)
+  const [table, setTable] = useState<TableOpening | null>(null)
   const [members, setMembers] = useState<TableMember[]>([])
   const [screenOpen, setScreenOpen] = useState(false)
   const [screen, setScreen] = useState<ScreenControl | null>(null)
@@ -148,6 +149,13 @@ export function GamePage() {
     if (!story) return []
     return [...storyCards((story.content as { items?: unknown }).items), ...storyDocuments(story.content)].map((x) => ({ ...x, storyId: story.id }))
   }, [start])
+  const keeperStory = useMemo(() => readStory(start?.game.story?.content), [start])
+  // The rolls the story writes in a scene get a button beside them: it opens the request, filled in.
+  useEffect(() => {
+    if (!gameDocument || !screen || !keeperStory) return
+    return bindChecks(gameDocument, () => screen.currentScene, t, keeperStory, (entry) =>
+      setTable({ tab: 'rolls', preset: presetOf(entry.roll) }))
+  }, [gameDocument, screen, keeperStory, t])
   const storyItemsRef = useRef(storyItems)
   useEffect(() => {
     storyItemsRef.current = storyItems
@@ -532,7 +540,7 @@ export function GamePage() {
           flush()
           navigate('/')
         },
-        openTable: () => setTableOpen(true),
+        openTable: () => setTable({ tab: 'links' }),
         openScreen: () => setScreenOpen(true),
         screenPreview: async (sceneId) => {
           const p = await screenControl.preview(sceneId)
@@ -649,6 +657,8 @@ export function GamePage() {
         live.current?.catchUp()
         void qc.invalidateQueries({ queryKey: linkKeys.game(id) })
       })
+      // A message was read, a roll asked for was made.
+      .on('broadcast', { event: 'inbox' }, () => void qc.invalidateQueries({ queryKey: inboxKeys.game(id) }))
       .on('broadcast', { event: 'rotate' }, () => {
         void qc.invalidateQueries({ queryKey: linkKeys.game(id) })
         void qc.invalidateQueries({ queryKey: gameKeys.one(id) })
@@ -719,10 +729,7 @@ export function GamePage() {
         <GameGuide frame={gameDocument} control={screen} gameId={id} content={start.game.story.content}
           party={members} items={storyItems} showSheet={setSheetOf} />
       )}
-      {gameDocument && screen && start?.game.story && (
-        <GameSession key={start.game.owner_id} frame={gameDocument} control={screen} game={start.game} open={sessionOpen} onOpen={setSessionOpen} />
-      )}
-      <TableLinksDialog openLobby={() => { setTableOpen(false); setSessionOpen(true) }} gameId={id} party={members} open={tableOpen} onOpenChange={setTableOpen} />
+      <TableLinksDialog gameId={id} party={members} story={keeperStory} opening={table} onOpenChange={setTable} />
       <CharacterSheetDialog characterId={sheetOf} storyItems={storyItems} onOpenChange={(open) => !open && setSheetOf(null)} />
       <CharacterItemsDialog member={members.find((m) => m.id === itemsOf) ?? null} storyItems={storyItems} onOpenChange={(open) => !open && setItemsOf(null)} />
       <GiveStoryItemDialog item={storyItems.find((x) => x.itemId === giving) ?? null} party={members} onOpenChange={(open) => !open && setGiving(null)} />

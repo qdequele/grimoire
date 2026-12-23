@@ -1,6 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '@/auth/auth'
-import type { Session } from '@/sessions/model'
 import { Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -25,8 +22,6 @@ export function GameGuide({ frame, control, content, gameId, party, items, showS
   showSheet: (id: string) => void
 }) {
   const t = useT()
-  const { session } = useAuth()
-  const cache = useQueryClient()
   const preparation = usePreparation('game_id', gameId)
   const [mode, setMode] = useState<Mode>()
   const [open, setOpen] = useState(false)
@@ -61,7 +56,7 @@ export function GameGuide({ frame, control, content, gameId, party, items, showS
         </button>, toolbar,
       )}
       {open && (
-        <GuideDialog seen={cache.getQueryData<Session>(['evening',session?.user.id,gameId])?.discoveries} content={content} sceneId={control.currentScene} draft={preparation.data?.draft}
+        <GuideDialog content={content} sceneId={control.currentScene} draft={preparation.data?.draft}
           unavailable={preparation.isError} party={party} items={items} showSheet={showSheet}
           mode={mode ?? preparation.data?.draft.mode ?? 'standard'} setMode={setMode}
           close={() => {

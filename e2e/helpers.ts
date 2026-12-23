@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 // Flows shared by the app and companion specs.
 
@@ -14,34 +14,17 @@ export async function signUp(page: Page, name = 'Keeper') {
   await expect(page.getByText(`Bonsoir, ${name}`)).toBeVisible()
 }
 
-export async function openSession(page: Page) {
+/** Signs up and starts a game of a library story with a ready-made investigator. */
+export async function startGame(page: Page) {
   await signUp(page)
-  await page.goto('/first-game')
-  await page.getByText('Folklorique', { exact: true }).click()
-  await page.getByRole('button', { name: 'Préparer cette histoire' }).click()
+  await page.goto('/stories?lang=en')
+  await page.getByRole('link', { name: 'The Silent Light' }).click()
+  await page.getByLabel(/Eleanor Whitcomb/).check()
   await page.getByRole('button', { name: 'Lancer la partie' }).click()
-  await page.getByRole('button', { name: 'Commencer la partie' }).click()
+  await expect(page).toHaveURL(/\/games\//)
   const game = page.frameLocator('iframe[title="Partie"]')
-  await game.getByRole('button', { name: 'Séance', exact: true }).click()
-  const room = page.getByRole('dialog')
-  await room.getByRole('button', { name: 'Ouvrir l’accueil' }).click()
-  await expect(room.locator('code')).toHaveText(/\/join\//)
-  return room
-}
-
-export async function joinSession(page: Page, browser: Browser, nickname = 'Morgan', readyCount = 1) {
-  const room = page.getByRole('dialog')
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  await phone.goto(await room.locator('code').innerText())
-  await phone.getByLabel('Ton prénom ou pseudonyme').fill(nickname)
-  await phone.getByLabel('Ton investigateur').selectOption({ index: 1 })
-  await phone.getByRole('button', { name: 'Demander cette place' }).click()
-  await expect(phone.getByText('En attente du gardien')).toBeVisible()
-  await room.getByRole('button', { name: 'Accepter' }).click()
-  await phone.getByRole('button', { name: 'Je suis prêt' }).click()
-  await expect(room.getByText('Prêt', { exact: true })).toHaveCount(readyCount)
-  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-  return phone
+  await expect(game.locator('#scene h2')).toBeVisible()
+  return game
 }
 
 /** Picks the investigator's player in the wizard, creating the player if needed. */

@@ -1,4 +1,3 @@
-import type { Session } from '@/sessions/model'
 import { ArrowLeft, ChevronRight, LifeBuoy, Search, X } from 'lucide-react'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -17,7 +16,6 @@ import { buildIndex, categories, helpTopics, search, type Category, type Entry }
 import type { TableMember } from './TableLinksDialog'
 
 interface Props {
-  seen?: Session['discoveries']
   content: StoryContent
   sceneId?: string
   draft?: Draft
@@ -54,10 +52,10 @@ function Preview({ entry, story, sheet }: { entry: Entry; story: KeeperStory; sh
   )
 }
 
-function Help({ story, scene, seen, rules }: { seen?: Session['discoveries']; story: KeeperStory; scene?: KeeperScene; rules: () => void }) {
+function Help({ story, scene, rules }: { story: KeeperStory; scene?: KeeperScene; rules: () => void }) {
   const t = useT()
   const [picked, setPicked] = useState(0)
-  const topics = helpTopics(t, story, scene, seen)
+  const topics = helpTopics(t, story, scene)
   const response = topics[picked]
   return (
     <div className="space-y-5">
@@ -77,7 +75,7 @@ function Help({ story, scene, seen, rules }: { seen?: Session['discoveries']; st
   )
 }
 
-export function GuideDialog({ seen, content, sceneId, draft, unavailable, party, items, mode, setMode, close, showSheet }: Props) {
+export function GuideDialog({ content, sceneId, draft, unavailable, party, items, mode, setMode, close, showSheet }: Props) {
   const t = useT()
   const story = useMemo(() => readStory(content), [content])
   const scene = story?.acts.flatMap((a) => a.scenes).find((s) => s.id === sceneId) ?? story?.acts[0]?.scenes[0]
@@ -179,7 +177,7 @@ export function GuideDialog({ seen, content, sceneId, draft, unavailable, party,
                   <Button size="sm" variant="ghost" onClick={reset}><ArrowLeft /> {t('Retour au guide')}</Button>
                   <Preview entry={detail} story={story} sheet={() => { close(); showSheet(detail.id) }} />
                 </div>
-              ) : help ? <Help seen={seen} story={story} scene={scene} rules={() => browse('rule')} />
+              ) : help ? <Help story={story} scene={scene} rules={() => browse('rule')} />
                 : searching ? (
                   <>
                     {!results.length && <p role="status">{t('Aucun résultat. Essaie un autre mot ou une autre catégorie.')}</p>}

@@ -93,7 +93,7 @@ export const HELP: Bilingual = {
         blocks: [
           [
             '**La connexion échoue** : vérifie l’adresse du connecteur, puis reconnecte-toi à Grimoire dans la fenêtre qui s’ouvre.',
-            '**L’histoire n’apparaît pas** : elle est dans Histoires → Mes histoires, avec le badge « Création privée ». Demande à l’application de continuer l’écriture si des scènes manquent.',
+            '**L’histoire n’apparaît pas** : elle est dans Atelier → Histoires, avec le badge « Création privée ». Demande à l’application de continuer l’écriture si des scènes manquent.',
             '**« Limite atteinte »** : la limite mensuelle ou quotidienne est atteinte ; elle se renouvelle au mois ou au jour suivant.',
           ],
         ],
@@ -194,7 +194,7 @@ export const HELP: Bilingual = {
         blocks: [
           [
             '**Connecting fails**: check the connector address, then sign in to Grimoire again in the window that opens.',
-            '**The story does not show up**: it is in Stories → My stories, with the “Private creation” badge. Ask the app to keep writing if scenes are missing.',
+            '**The story does not show up**: it is in Workshop → Stories, with the “Private creation” badge. Ask the app to keep writing if scenes are missing.',
             '**“Limit reached”**: the monthly or daily limit is reached; it renews the next month or day.',
           ],
         ],

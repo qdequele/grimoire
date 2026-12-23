@@ -1,83 +1,63 @@
-import { useRef } from 'react'
+// A campaign is a named list of games. Each game keeps a recap for the group and the keeper's own notes.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/auth/auth'
+import { gameKeys } from '@/games/api'
 import { supabase } from '@/lib/supabase'
-import { characterKeys } from '@/characters/api'
-import { preparationKeys } from '@/preparation/api'
-import type { Json } from '@/lib/database.types'
-import type { History, Review } from './model'
-import type { Meeting } from './calendar'
 
-type Data = Record<string, unknown>
-type Call<T> = (action?: string, payload?: Data) => Promise<T>
-export type Write<T> = (action: string, data?: Data) => Promise<T | null>
+const key = ['campaigns'] as const
 
-/** Retries of the same unconfirmed operation reuse its key. A later edit
- * never inherits this key. No queued mutations when the computer is offline. */
-export function useLedger<T>(key: readonly unknown[], call: Call<T>) {
+export interface CampaignGame {
+  id: string
+  title: string | null
+  campaignId: string | null
+  recap: string
+  keeperNotes: string
+  finishedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export function useCampaigns() {
   const { session } = useAuth()
-  const qc = useQueryClient()
-  const queryKey = [...key, session?.user.id]
-  const read = useQuery({ queryKey, queryFn: () => call(), retry: false, gcTime: 0, refetchOnWindowFocus: false })
-  const last = useRef<{ input: string; op: string } | null>(null)
-  const write = useMutation({
-    networkMode: 'always',
-    retry: false,
-    mutationFn: async ({ action, data }: { action: string; data: Data }) => {
-      const input = JSON.stringify([key, action, data])
-      if (last.current?.input !== input) last.current = { input, op: crypto.randomUUID() }
-      return call(action, { ...data, op: last.current.op })
-    },
-    onSuccess: async (result, { action }) => {
-      last.current = null
-      await qc.cancelQueries({ queryKey })
-      qc.setQueryData(queryKey, result)
-      if (action === 'prepare') void qc.invalidateQueries({ queryKey: preparationKeys.open })
-      if (['develop', 'copy'].includes(action)) void qc.invalidateQueries({ queryKey: characterKeys.all })
+  return useQuery({
+    queryKey: [...key, session?.user.id],
+    enabled: !!session,
+    queryFn: async () => {
+      const [campaigns, games] = await Promise.all([
+        supabase.from('campaigns').select('id, title').order('created_at', { ascending: false }).throwOnError(),
+        supabase.from('games')
+          .select('id, campaign_id, recap, keeper_notes, finished_at, created_at, updated_at, story:stories(title)')
+          .order('created_at').throwOnError(),
+      ])
+      return {
+        campaigns: campaigns.data,
+        games: games.data.map((g): CampaignGame => ({
+          id: g.id, title: g.story?.title ?? null, campaignId: g.campaign_id, recap: g.recap, keeperNotes: g.keeper_notes,
+          finishedAt: g.finished_at, createdAt: g.created_at, updatedAt: g.updated_at,
+        })),
+      }
     },
   })
-  const run: Write<T> = async (action, data = {}) => {
-    if (write.isPending) return null
-    try {
-      return await write.mutateAsync({ action, data })
-    } catch {
-      return null
-    }
-  }
-  return {
-    value: read.data,
-    pending: read.isPending,
-    busy: write.isPending,
-    error: write.error?.message ?? read.error?.message,
-    refresh: () => {
-      write.reset()
-      void read.refetch()
-    },
-    run,
-  }
 }
 
-export function useChronicle(id?: string) {
-  return useLedger<History>(['campaigns', id], async (action = 'get', data = {}) => {
-    const { data: result } = await supabase
-      .rpc('chronicle', { p_action: action, p_data: { id, ...data } as Json })
-      .throwOnError()
-    return result as unknown as History
+function useWrite<T, R>(run: (input: T) => Promise<R>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: run,
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: key })
+      void qc.invalidateQueries({ queryKey: gameKeys.all })
+    },
   })
 }
-export function useReview(id: string) {
-  return useLedger<Review>(['review', id], async (action = 'get', data = {}) => {
-    const { data: result } = await supabase
-      .rpc('recap_review', { p_session: id, p_action: action, p_data: data as Json })
-      .throwOnError()
-    return result as unknown as Review
-  })
-}
-export function useSchedule(id: string) {
-  return useLedger<Meeting[]>(['meetings', id], async (action = 'list', data = {}) => {
-    const { data: result } = await supabase
-      .rpc('schedule_evening', { p_campaign: id, p_action: action, p_data: data as Json })
-      .throwOnError()
-    return result as unknown as Meeting[]
-  })
-}
+
+export const useCreateCampaign = () =>
+  useWrite(async (title: string) => (await supabase.from('campaigns').insert({ title: title.trim() }).select('id').single().throwOnError()).data.id)
+
+/** Its games stay: they only leave the campaign. */
+export const useDeleteCampaign = () =>
+  useWrite(async (id: string) => { await supabase.from('campaigns').delete().eq('id', id).throwOnError() })
+
+type GamePatch = { id: string; campaign_id?: string | null; recap?: string; keeper_notes?: string; finished_at?: string | null }
+export const useEditGame = () =>
+  useWrite(async ({ id, ...patch }: GamePatch) => { await supabase.from('games').update(patch).eq('id', id).select('id').single().throwOnError() })

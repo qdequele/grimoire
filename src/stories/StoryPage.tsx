@@ -1,19 +1,16 @@
-import { Copy, Download, Play, Trash2, UserPlus } from 'lucide-react'
+import { Copy, Download, Feather, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '@/auth/auth'
-import { useCharacters } from '@/characters/api'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Field, FieldLabel } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { useStartGame } from '@/games/api'
-import { LinkButton } from '@/landing/parts'
+import { LaunchCard } from './LaunchCard'
 import { useCopyStory, useDeleteStory, useStory } from './api'
 import { downloadPack } from './packStorage'
 import { useT } from '@/i18n/t'
@@ -24,11 +21,8 @@ export function StoryPage() {
   const { session } = useAuth()
   const navigate = useNavigate()
   const { data: story, isPending, error } = useStory(id)
-  const characters = useCharacters()
-  const startGame = useStartGame()
   const copyStory = useCopyStory()
   const deleteStory = useDeleteStory()
-  const [party, setParty] = useState<string[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [opening, setOpening] = useState(false)
   const [downloading, setDownloading] = useState(false)
@@ -44,16 +38,6 @@ export function StoryPage() {
 
   const { meta, overview, acts } = story.content
   const mine = story.owner_id === session?.user.id
-  const toggle = (cid: string) => setParty((p) => (p.includes(cid) ? p.filter((x) => x !== cid) : [...p, cid]))
-
-  async function start() {
-    try {
-      const gameId = await startGame.mutateAsync({ story: story!, characterIds: party })
-      navigate(`/games/${gameId}`)
-    } catch (e) {
-      toast.error(t((e as Error).message))
-    }
-  }
 
   async function copy() {
     const copied = await copyStory.mutateAsync(story!)
@@ -145,49 +129,13 @@ export function StoryPage() {
       </div>
 
       <aside className="flex flex-col gap-4">
-        {mine && <Button variant="outline" disabled={opening} onClick={edit}>{t('Atelier d’écriture')}</Button>}
-        {acts[0]?.scenes[0]?.id && (
-          <LinkButton variant="outline" to={`/first-game?story=${story.id}`}>
-            {t('Préparer cette histoire')}
-          </LinkButton>
+        <LaunchCard story={story} />
+        {mine && (
+          <Button variant="outline" disabled={opening} onClick={edit}>
+            {opening ? <Spinner data-icon="inline-start" /> : <Feather data-icon="inline-start" />}
+            {t("Modifier l'histoire")}
+          </Button>
         )}
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('Lancer une partie')}</CardTitle>
-            <CardDescription>{t('Choisis les investigateurs de la table.')}</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {characters.data?.length ? (
-              <div className="flex flex-col gap-2">
-                {characters.data.map((c) => (
-                  <Field key={c.id} orientation="horizontal">
-                    <input
-                      id={`party-${c.id}`}
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={party.includes(c.id)}
-                      onChange={() => toggle(c.id)}
-                    />
-                    <FieldLabel htmlFor={`party-${c.id}`} className="font-normal">
-                      {c.data.name}
-                      {c.data.occupation && <span className="text-muted-foreground"> · {t(c.data.occupation)}</span>}
-                    </FieldLabel>
-                  </Field>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t("Tu n'as pas encore d'investigateur.")}</p>
-            )}
-            <Button variant="outline" render={<Link to="/characters/new" />} nativeButton={false}>
-              <UserPlus data-icon="inline-start" />
-              {t('Créer un investigateur')}
-            </Button>
-            <Button onClick={start} disabled={!party.length || startGame.isPending}>
-              {startGame.isPending ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
-              {t('Lancer la partie')}
-            </Button>
-          </CardContent>
-        </Card>
 
         <Button variant="outline" onClick={download} disabled={downloading}>
           {downloading ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}

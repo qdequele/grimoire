@@ -13,8 +13,7 @@ export const linkKeys = {
 /** What players open (QR code or copied link). */
 export const linkUrl = (token: string): string => `${location.origin}/t/${token}`
 
-/** Session approval can retire a link outside the dialog. Refresh on each
- * open and whenever another device registers a new investigator. */
+/** Active links of a game (not revoked), read again at each opening: a phone that creates an investigator gets its own. */
 export function useGameLinks(gameId: string, open: boolean) {
   return useQuery({
     queryKey: linkKeys.game(gameId),
@@ -36,18 +35,10 @@ export function useGameLinks(gameId: string, open: boolean) {
 export function useCreateLink() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({
-      gameId,
-      characterId,
-      allowCreation = false,
-    }: {
-      gameId: string
-      characterId?: string
-      allowCreation?: boolean
-    }) => {
+    mutationFn: async ({ gameId, characterId }: { gameId: string; characterId?: string }) => {
       const { data, error } = await supabase
         .from('table_links')
-        .insert({ game_id: gameId, character_id: characterId ?? null, allow_creation: allowCreation })
+        .insert({ game_id: gameId, character_id: characterId ?? null, allow_creation: !characterId })
         .select('*')
         .single()
       if (error) throw error

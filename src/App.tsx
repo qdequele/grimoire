@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams } from 'react-router'
 import { AppLayout, RequireAuth } from '@/AppLayout'
+import { AtelierPage } from '@/atelier/AtelierPage'
 import { AuthProvider } from '@/auth/auth'
 import { LoginPage } from '@/auth/LoginPage'
 import { OAuthConsentPage } from '@/auth/OAuthConsentPage'
@@ -26,7 +27,7 @@ import { HomePage } from '@/home/HomePage'
 import { ImportPage } from '@/import/ImportPage'
 import { LegalPage } from '@/legal/LegalPage'
 import { LEGAL_PATHS, type LegalKind } from '@/legal/paths'
-import { MarketplacePage, MyStoriesPage } from '@/stories/StoryLists'
+import { LibraryPage, MyStoriesPage } from '@/stories/StoryLists'
 import { StoryPage } from '@/stories/StoryPage'
 import { CreateStoryPage } from '@/stories/create/CreateStoryPage'
 import { MapsPage } from '@/maps/MapsPage'
@@ -53,17 +54,12 @@ function GameRoute() {
   return <Suspense fallback={<PageLoading />}><GamePage key={id} /></Suspense>
 }
 
-const STORY_TABS = [
-  { to: '/stories', label: 'Bibliothèque', end: true },
-  { to: '/stories/mine', label: 'Mes histoires' },
-  { to: '/stories/create', label: 'Créer' },
-  { to: '/stories/import', label: 'Importer' },
+// Everything a keeper makes. The pages keep their own addresses.
+const ATELIER_TABS = [
+  { to: '/atelier', label: 'Tout' },
+  { to: '/stories/mine', label: 'Histoires', also: ['/stories/create', '/stories/import'] },
+  { to: '/characters/mine', label: 'Investigateurs', also: ['/characters', '/characters/joueurs'] },
   { to: '/stories/maps', label: 'Plans' },
-]
-const INVESTIGATOR_TABS = [
-  { to: '/characters', label: 'Investigateurs', end: true },
-  { to: '/characters/mine', label: 'Mes personnages' },
-  { to: '/characters/joueurs', label: 'Joueurs' },
   { to: '/characters/objets', label: 'Objets' },
 ]
 
@@ -95,10 +91,6 @@ const router = createBrowserRouter([
         { path: '/dev/items/compare', lazy: () => import('@/items/ItemsCompare').then((m) => ({ Component: m.ItemsCompare })) },
       ]
     : []),
-  { path: '/recap/:token', HydrateFallback: PageLoading, lazy: () => import('@/campaigns/ReviewPage').then((m) => ({ Component: m.RecapPage })) },
-  { path: '/meet/:token', HydrateFallback: PageLoading, lazy: () => import('@/campaigns/Meetings').then((m) => ({ Component: m.MeetingPage })) },
-  { path: '/watch/:display', HydrateFallback: PageLoading, lazy: () => import('@/sessions/WatchPage').then((m) => ({ Component: m.WatchPage })) },
-  { path: '/join/:code', HydrateFallback: PageLoading, lazy: () => import('@/sessions/JoinPage').then((m) => ({ Component: m.JoinPage })) },
   // Player companion: public pages opened from a table link (no account).
   {
     path: '/t/:token',
@@ -124,37 +116,28 @@ const router = createBrowserRouter([
     HydrateFallback: PageLoading,
     children: [
       { index: true, element: <HomePage /> },
-      { path: 'community', lazy: () => import('@/community/CommunityPage').then((m) => ({ Component: m.CommunityPage })) },
-      { path: 'campaigns/:id?', lazy: () => import('@/campaigns/CampaignPage').then((m) => ({ Component: m.CampaignPage })) },
-      { path: 'evening/:id', lazy: () => import('@/campaigns/ReviewPage').then((m) => ({ Component: m.ReviewPage })) },
-      { path: 'kit/:id', lazy: () => import('@/field/KitPage').then((m) => ({ Component: m.KitPage })) },
-      { path: 'write', lazy: () => import('@/writing/DeskPage').then((m) => ({ Component: m.DeskPage })) },
+      { path: 'campaigns/:id?', lazy: () => import('@/campaigns/CampaignsPage').then((m) => ({ Component: m.CampaignsPage })) },
+      { path: 'write', element: <Moved to="/stories/mine" /> },
       { path: 'write/:id', lazy: () => import('@/writing/EditorPage').then((m) => ({ Component: m.EditorPage })) },
-      { path: 'first-game', lazy: () => import('@/preparation/FirstGamePage').then((m) => ({ Component: m.FirstGamePage })) },
-      { path: 'prepare/:id', lazy: () => import('@/preparation/PreparationPage').then((m) => ({ Component: m.PreparationPage })) },
+      { path: 'first-game', element: <Moved to="/stories" /> },
+      { path: 'prepare/:id', element: <Moved to="/" /> },
+      { path: 'stories', element: <LibraryPage /> },
       {
-        path: 'stories',
-        element: <Section title="Histoires" tabs={STORY_TABS} />,
+        element: <Section title="Atelier" tabs={ATELIER_TABS} />,
         children: [
-          { index: true, element: <MarketplacePage /> },
-          { path: 'mine', element: <MyStoriesPage /> },
-          { path: 'create', element: <CreateStoryPage /> },
-          { path: 'import', element: <ImportPage /> },
-          { path: 'maps', element: <MapsPage /> },
+          { path: 'atelier', element: <AtelierPage /> },
+          { path: 'stories/mine', element: <MyStoriesPage /> },
+          { path: 'stories/create', element: <CreateStoryPage /> },
+          { path: 'stories/import', element: <ImportPage /> },
+          { path: 'stories/maps', element: <MapsPage /> },
+          { path: 'characters', element: <PregensPage /> },
+          { path: 'characters/mine', element: <CharactersPage /> },
+          { path: 'characters/joueurs', element: <PlayersPage /> },
+          { path: 'characters/objets', element: <ItemsPage /> },
+          { path: 'characters/pretires', element: <Moved to="/characters" /> },
         ],
       },
       { path: 'stories/:id', element: <StoryPage /> },
-      {
-        path: 'characters',
-        element: <Section title="Investigateurs" tabs={INVESTIGATOR_TABS} />,
-        children: [
-          { index: true, element: <PregensPage /> },
-          { path: 'mine', element: <CharactersPage /> },
-          { path: 'joueurs', element: <PlayersPage /> },
-          { path: 'objets', element: <ItemsPage /> },
-          { path: 'pretires', element: <Moved to="/characters" /> },
-        ],
-      },
       { path: 'characters/new', element: <CharacterWizardPage /> },
       { path: 'characters/:id', element: <CharacterSheetPage /> },
       { path: 'characters/:id/edit', element: <CharacterWizardPage /> },
