@@ -3,6 +3,7 @@ import { Dialog, DialogTitle, DialogContent, DialogDescription } from '@/compone
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
 import { useT } from '@/i18n/t'
+import { track } from '@/lib/analytics'
 import { supabase } from '@/lib/supabase'
 import { excerptFrom, SavedDraft } from './excerpt'
 import { workshop } from './api'
@@ -72,6 +73,7 @@ export function Assist({
       return
     }
     set(value.slice(0, picked.start) + offer.text + value.slice(picked.end))
+    track('writing_assist_accepted', { job })
     finish()
   }
   if (!value.trim() || import.meta.env.VITE_WRITING_ASSIST_ENABLED === 'false') return null

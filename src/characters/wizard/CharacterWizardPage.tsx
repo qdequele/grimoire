@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { CreationDraft } from '@/engine/creation'
 import { useT } from '@/i18n/t'
+import { track } from '@/lib/analytics'
 import { useCharacter, useDeleteCharacter, useSaveCharacter } from '../api'
 import { toCharacterData } from '../character'
 import { CharacterWizard } from './CharacterWizard'
@@ -64,7 +65,10 @@ export function CharacterWizardPage() {
         data: { ...toCharacterData(draft), ...(progress ? { progress } : {}), ...(continuity ? { continuity } : {}) },
         playerId: draft.playerId || null,
       })
-      if (!editing) saveLocalDraft(draftKey, null)
+      if (!editing) {
+        saveLocalDraft(draftKey, null)
+        track('character_created', { for_player: !!forPlayer })
+      }
       toast.success(t('{name} est enregistré.', { name: draft.name.trim() }))
       navigate(forPlayer ? '/characters/joueurs' : editing ? `/characters/${id}` : '/characters/mine')
     } catch (e) {

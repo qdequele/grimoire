@@ -16,6 +16,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
 import type { Database } from '../_shared/database.types.ts'
 import { recordUsage, releaseUsage, reserveUsage } from '../_shared/ai-usage.ts'
 import { parseNarrateRequest, toApiMessages } from '../_shared/narrate.ts'
+import { captureGeneration, type GenerationMessage } from '../_shared/ai-observability.ts'
 
 const MODEL = 'claude-opus-5-5'
 const MONTHLY_LIMIT = Number(Deno.env.get('NARRATOR_MONTHLY_LIMIT') ?? 300)
@@ -65,6 +66,8 @@ Deno.serve(async (req) => {
   const reserved = usageId
 
   const client = new Anthropic({ apiKey })
+  const apiMessages = toApiMessages(messages)
+  const startedAt = Date.now()
   const stream = client.beta.messages.stream({
     model: MODEL,
     max_tokens: 8000,
@@ -72,7 +75,7 @@ Deno.serve(async (req) => {
     fallbacks: 'default',
     // Low effort: the keeper is waiting at the table.
     output_config: { effort: 'low' },
-    messages: toApiMessages(messages),
+    messages: apiMessages,
   })
   // The keeper pressed "stop" or closed the page.
   req.signal.addEventListener('abort', () => stream.abort())
@@ -85,6 +88,9 @@ Deno.serve(async (req) => {
       const usage = { input: 0, output: 0 }
       let started = false
       let release = false
+      let answer = ''
+      let final: GenerationMessage | undefined
+      let failure: unknown
       try {
         for await (const event of stream) {
           if (event.type === 'message_start') {
@@ -94,15 +100,18 @@ Deno.serve(async (req) => {
           } else if (event.type === 'message_delta') {
             usage.output = event.usage.output_tokens
           } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            answer += event.delta.text
             send({ text: event.delta.text })
           }
         }
         const message = await stream.finalMessage()
+        final = message
         if (message.stop_reason === 'refusal') send({ error: { code: 'refused', message: 'Pas de réponse à cette demande.' } })
         else send({ done: true })
       } catch (e) {
         // The AI service failed before the answer started, and the keeper didn't stop it: not counted.
         release = !started && !req.signal.aborted
+        failure = e
         // Whatever broke the loop (the keeper gone, the AI service), stop paying for the rest.
         stream.abort()
         if (!req.signal.aborted) {
@@ -115,6 +124,20 @@ Deno.serve(async (req) => {
           }
         }
       } finally {
+        captureGeneration({
+          distinctId: userId,
+          name: 'narrate',
+          sessionId: null,
+          model: MODEL,
+          messages: apiMessages,
+          maxTokens: 8000,
+          startedAt,
+          stream: true,
+          message: final,
+          partial: { text: answer, ...usage },
+          // A stop by the keeper is not an error.
+          error: req.signal.aborted ? undefined : failure,
+        })
         // Best effort: after a stop the runtime may end the worker first; the reserved row counts anyway.
         if (release) await releaseUsage(admin, reserved)
         else if (started) await recordUsage(admin, reserved, usage)

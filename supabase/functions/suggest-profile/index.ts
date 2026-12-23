@@ -12,6 +12,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk@1.4.0'
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
 import type { Database } from '../_shared/database.types.ts'
 import { recordUsage, refusedUpstream, releaseUsage, reserveUsage } from '../_shared/ai-usage.ts'
+import { captureGeneration } from '../_shared/ai-observability.ts'
 import {
   parseProfileRequest,
   pickSuggestions,
@@ -80,6 +81,8 @@ Deno.serve(async (req) => {
 
     const client = new Anthropic({ apiKey })
     let message: Anthropic.Beta.BetaMessage
+    const messages = [{ role: 'user' as const, content: profileUserPrompt(input) }]
+    const observed = { distinctId: userId, name: 'suggest_profile', sessionId: null, model: MODEL, system: PROFILE_SYSTEM_PROMPT, messages, maxTokens: 4000, startedAt: Date.now() }
     try {
       message = await client.beta.messages.create({
         model: MODEL,
@@ -88,9 +91,11 @@ Deno.serve(async (req) => {
         fallbacks: 'default',
         output_config: { effort: 'low', format },
         system: PROFILE_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: profileUserPrompt(input) }],
+        messages,
       })
+      captureGeneration({ ...observed, message })
     } catch (e) {
+      captureGeneration({ ...observed, error: e })
       // The AI service refused the call: nothing generated, the reservation is given back.
       if (refusedUpstream(e)) await releaseUsage(admin, usageId)
       throw e

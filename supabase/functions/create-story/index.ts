@@ -45,6 +45,7 @@ import { createSystemPrompt, ideasUserPrompt, outlineDetailsPrompt, outlineUserP
 import { STORY_SCHEMA } from '../_shared/spec-bundle.ts'
 import { forbiddenNamesIn } from '../_shared/story-mcp.ts'
 import { monthStart, recordUsage, refusedUpstream, releaseUsage, reserveUsage, type UsageKind } from '../_shared/ai-usage.ts'
+import { captureGeneration } from '../_shared/ai-observability.ts'
 import { existingStory, savePackFile, saveStory, writePackJson } from '../_shared/story-save.ts'
 import { mapFiles, sceneMapRequest, scenesWithoutMap, STORY_MAPS_PER_STORY, withSceneMap } from '../_shared/story-maps.ts'
 import { renderMap } from '../_shared/maps/render.ts'
@@ -134,6 +135,8 @@ async function ask(
     maxTokens: number
     /** The story creator's system prompt unless told otherwise (maps have their own). */
     system?: typeof SYSTEM
+    /** For AI Observability: the keeper, the call's name, and the creation it belongs to (null: none). */
+    obs: { userId: string; name: string; sessionId: string | null }
   },
 ) {
   const left = deadline - Date.now()
@@ -142,6 +145,17 @@ async function ask(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), left)
   const started = Date.now()
+  const observed = {
+    distinctId: opts.obs.userId,
+    name: opts.obs.name,
+    sessionId: opts.obs.sessionId,
+    model: opts.model,
+    system: opts.system ?? SYSTEM,
+    messages: [{ role: 'user' as const, content: opts.text }],
+    maxTokens: opts.maxTokens,
+    startedAt: started,
+    stream: true,
+  }
   let message: Anthropic.Beta.BetaMessage
   try {
     const stream = client.beta.messages.stream(
@@ -157,7 +171,9 @@ async function ask(
       { signal: controller.signal },
     )
     message = await stream.finalMessage()
+    captureGeneration({ ...observed, message })
   } catch (e) {
+    captureGeneration({ ...observed, error: e })
     if (controller.signal.aborted) {
       console.warn(JSON.stringify({ fn: 'create-story', model: opts.model, timeout: true, ms: Date.now() - started }))
       throw new Failure(504, 'timeout', 'L’IA a mis trop de temps à répondre. Réessaie.')
@@ -269,7 +285,7 @@ async function ideas(apiKey: string, deadline: number, admin: Admin, userId: str
   const field = body.field === undefined ? undefined : (body.field as IdeaField)
   if (field !== undefined && !IDEA_FIELDS.includes(field)) throw new Failure(400, 'bad_request', `field must be one of ${IDEA_FIELDS.join(', ')}.`)
   const { output } = await counted(admin, userId, 'story-ideas', IDEAS_MONTHLY_LIMIT, new Failure(429, 'quota_exceeded', `Limite mensuelle atteinte (${IDEAS_MONTHLY_LIMIT} suggestions).`), () =>
-    ask(apiKey, deadline, { model: IDEAS_MODEL, format: IDEAS_FORMAT, effort: 'low', text: ideasUserPrompt(brief, field), maxTokens: 4000 }),
+    ask(apiKey, deadline, { model: IDEAS_MODEL, format: IDEAS_FORMAT, effort: 'low', text: ideasUserPrompt(brief, field), maxTokens: 4000, obs: { userId, name: 'create_story_ideas', sessionId: null } }),
   )
   return { ideas: pickIdeas(brief, (output ?? {}) as Record<string, unknown>, field) }
 }
@@ -294,8 +310,8 @@ async function outline(apiKey: string, deadline: number, admin: Admin, userId: s
   const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 1500) : ''
   const revise = previous && typeof previous !== 'string' ? { previous, notes } : undefined
   const text = outlineUserPrompt(brief, revise)
-  const askFrame = async () => {
-    const { output, usage } = await ask(apiKey, deadline, { model: WRITER_MODEL, format: FRAME_FORMAT, effort: 'medium', text, maxTokens: 32000 })
+  const askFrame = async (sessionId: string) => {
+    const { output, usage } = await ask(apiKey, deadline, { model: WRITER_MODEL, format: FRAME_FORMAT, effort: 'medium', text, maxTokens: 32000, obs: { userId, name: 'create_story_outline', sessionId } })
     const parsed = frameToOutline(output)
     if (typeof parsed === 'string') throw new Failure(502, 'invalid_output', 'Le plan reçu est incomplet. Réessaie.')
     return { parsed, usage }
@@ -311,7 +327,8 @@ async function outline(apiKey: string, deadline: number, admin: Admin, userId: s
   if (row) {
     // The revision is taken before Claude is asked: revisions sent at once can't pass the limit.
     await takeSlot(admin, userId, row, 'outline_count', OUTLINES_PER_STORY, tooMany, true)
-    const { parsed, usage } = await onSlot(admin, row, 'outline_count', askFrame)
+    const creationId = row.id
+    const { parsed, usage } = await onSlot(admin, row, 'outline_count', () => askFrame(creationId))
     const { error } = await admin
       .from('story_creations')
       .update({ ...fields(parsed), input_tokens: row.input_tokens + usage.input, output_tokens: row.output_tokens + usage.output })
@@ -332,7 +349,7 @@ async function outline(apiKey: string, deadline: number, admin: Admin, userId: s
   if (!creationId) throw new Failure(429, 'quota_exceeded', `Limite mensuelle atteinte (${MONTHLY_LIMIT} histoires créées).`)
   let result: Awaited<ReturnType<typeof askFrame>>
   try {
-    result = await askFrame()
+    result = await askFrame(creationId)
   } catch (e) {
     // Refused by the AI service itself: nothing was generated, the creation is given back. Anything
     // else stays counted, as a failed creation with no outline (nothing to resume from).
@@ -361,7 +378,7 @@ async function outlineDetails(apiKey: string, deadline: number, admin: Admin, us
   await takeSlot(admin, userId, row, 'details_count', DETAILS_PER_STORY, new Failure(429, 'too_many_details', `Le plan de cette histoire a déjà été complété ${DETAILS_PER_STORY} fois. Écris les scènes, ou commence une nouvelle histoire.`))
 
   const { output, usage } = await onSlot(admin, row, 'details_count', () =>
-    ask(apiKey, deadline, { model: WRITER_MODEL, format: DETAILS_FORMAT, effort: 'medium', text: outlineDetailsPrompt(brief, frame), maxTokens: 32000 }),
+    ask(apiKey, deadline, { model: WRITER_MODEL, format: DETAILS_FORMAT, effort: 'medium', text: outlineDetailsPrompt(brief, frame), maxTokens: 32000, obs: { userId, name: 'create_story_outline_details', sessionId: row.id } }),
   )
   const full = withDetails(frame, output)
   if (typeof full === 'string') throw new Failure(502, 'invalid_output', 'Le plan reçu est incomplet. Réessaie.')
@@ -404,7 +421,7 @@ async function write(apiKey: string, deadline: number, admin: Admin, userId: str
   let output: unknown
   let usage: { input: number; output: number }
   try {
-    ;({ output, usage } = await ask(apiKey, deadline, { model: WRITER_MODEL, effort: 'medium', text: scenesUserPrompt(brief, outline, draft, batch), maxTokens: 64000 }))
+    ;({ output, usage } = await ask(apiKey, deadline, { model: WRITER_MODEL, effort: 'medium', text: scenesUserPrompt(brief, outline, draft, batch), maxTokens: 64000, obs: { userId, name: 'create_story_write_scene', sessionId: row.id } }))
   } catch (e) {
     await admin.from('story_creations').update({ status: 'failed', error: e instanceof Failure ? e.code : 'ai_error' }).eq('id', row.id)
     throw e
@@ -448,8 +465,8 @@ async function write(apiKey: string, deadline: number, admin: Admin, userId: str
 }
 
 /** Claude composes a map; the kit coerces it and says what looks wrong. */
-async function composeMap(apiKey: string, deadline: number, req: MapRequest) {
-  const { output, usage } = await ask(apiKey, deadline, { model: WRITER_MODEL, format: MAP_FORMAT, effort: 'medium', text: mapUserPrompt(req), maxTokens: 24000, system: MAP_SYSTEM })
+async function composeMap(apiKey: string, deadline: number, req: MapRequest, obs: { userId: string; name: string; sessionId: string | null }) {
+  const { output, usage } = await ask(apiKey, deadline, { model: WRITER_MODEL, format: MAP_FORMAT, effort: 'medium', text: mapUserPrompt(req), maxTokens: 24000, system: MAP_SYSTEM, obs })
   const { doc, problems } = parseMapDoc(output)
   return { map: doc, problems: [...problems, ...mapProblems(doc)], usage }
 }
@@ -458,7 +475,7 @@ async function map(apiKey: string, deadline: number, admin: Admin, userId: strin
   const req = parseMapRequest(body)
   if (typeof req === 'string') throw new Failure(400, 'bad_request', req)
   const { map: doc, problems } = await counted(admin, userId, 'map', MAP_MONTHLY_LIMIT, new Failure(429, 'quota_exceeded', `Limite mensuelle atteinte (${MAP_MONTHLY_LIMIT} plans).`), () =>
-    composeMap(apiKey, deadline, req),
+    composeMap(apiKey, deadline, req, { userId, name: 'create_story_map', sessionId: null }),
   )
   return { map: doc, problems }
 }
@@ -505,7 +522,7 @@ async function sceneMap(apiKey: string, deadline: number, admin: Admin, userId: 
   const target = await existingStory(admin, row.story_id, storyMetaId(outline.title, row.id))
   if (!target.storyId) throw new Failure(404, 'not_found', 'Histoire introuvable.')
   await takeSlot(admin, userId, row, 'map_attempts', MAP_ATTEMPTS_PER_STORY, new Failure(429, 'too_many_maps', 'Trop d’essais pour les plans de cette histoire. Elle est prête sans eux.'))
-  const { map: doc, problems, usage } = await onSlot(admin, row, 'map_attempts', () => composeMap(apiKey, deadline, sceneMapRequest(scene, lang)))
+  const { map: doc, problems, usage } = await onSlot(admin, row, 'map_attempts', () => composeMap(apiKey, deadline, sceneMapRequest(scene, lang), { userId, name: 'create_story_scene_map', sessionId: row.id }))
   const files = mapFiles(scene.id)
   // The renderer's output always passes sanitizeSvg (a unit test checks it); checked again before it is stored.
   await savePackFile(admin, userId, target.storyId, files.players.image, sanitizeSvg(renderMap(doc, { audience: 'players', lang })).svg, 'image/svg+xml')

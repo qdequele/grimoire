@@ -1,6 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams } from 'react-router'
+import {
+  createBrowserRouter,
+  isRouteErrorResponse,
+  Navigate,
+  RouterProvider,
+  useLocation,
+  useParams,
+  type ClientOnErrorFunction,
+} from 'react-router'
+import posthog from 'posthog-js'
+import { log } from '@/lib/analytics'
 import { AppLayout, RequireAuth } from '@/AppLayout'
 import { AtelierPage } from '@/atelier/AtelierPage'
 import { AuthProvider } from '@/auth/auth'
@@ -149,11 +159,20 @@ const router = createBrowserRouter([
   },
 ])
 
+// Errors React Router catches (render, loader, action) never reach the browser's global handlers, so
+// they are reported here, in one place. Responses thrown on purpose (404s...) are not errors.
+const onError: ClientOnErrorFunction = (error) => {
+  if (isRouteErrorResponse(error)) return
+  if (!posthog.__loaded) return
+  posthog.captureException(error)
+  log('error', 'router error caught', { error_name: error instanceof Error ? error.name : typeof error })
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <RouterProvider router={router} />
+        <RouterProvider router={router} onError={onError} />
         {/* Top toasts (players' rolls on the game screen) sit under the game's toolbar; the others stay bottom-right. */}
         <Toaster offset={{ top: 80 }} mobileOffset={{ top: 72 }} />
       </AuthProvider>
