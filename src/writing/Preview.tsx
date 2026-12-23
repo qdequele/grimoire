@@ -6,7 +6,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { useT } from '@/i18n/t'
 import { supabase } from '@/lib/supabase'
 import { readStory } from '@/preparation/story'
-import { Section } from '@/sessions/Common'
+import { Panel } from '@/theme/Panel'
 import { KeeperReader } from '@/tools/scenarios/ScenarioPage'
 import { workshop, type Manuscript } from './api'
 import { printText, type Paper } from './print'
@@ -48,7 +48,7 @@ export function AudiencePreview({ draft, revision }: { draft: Manuscript; revisi
   })
   if (!docs.length && !roles.length) return null
   return (
-    <Section title={t('Aperçu sur téléphone')}>
+    <Panel title={t('Aperçu sur téléphone')}>
       <p>{t('Seul le texte choisi est affiché ici. Les images se joignent en séance. Aucun envoi.')}</p>
       <div className="flex flex-wrap gap-3">
         <NativeSelect
@@ -95,7 +95,7 @@ export function AudiencePreview({ draft, revision }: { draft: Manuscript; revisi
           {blocked && <p role="alert">{t('Autorise les fenêtres pour imprimer.')}</p>}
         </article>
       )}
-    </Section>
+    </Panel>
   )
 }
 

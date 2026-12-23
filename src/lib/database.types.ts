@@ -69,6 +69,35 @@ export type Database = {
           },
         ]
       }
+      campaigns: {
+        Row: {
+          created_at: string
+          id: string
+          owner_id: string
+          title: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          owner_id?: string
+          title: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          owner_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campaigns_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       character_items: {
         Row: {
           card: Json
@@ -462,11 +491,14 @@ export type Database = {
       }
       games: {
         Row: {
+          campaign_id: string | null
           channel: string
           created_at: string
           finished_at: string | null
           id: string
+          keeper_notes: string
           owner_id: string
+          recap: string
           screen: Json | null
           screen_channel: string
           state: Json
@@ -474,11 +506,14 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          campaign_id?: string | null
           channel?: string
           created_at?: string
           finished_at?: string | null
           id?: string
+          keeper_notes?: string
           owner_id?: string
+          recap?: string
           screen?: Json | null
           screen_channel?: string
           state?: Json
@@ -486,11 +521,14 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          campaign_id?: string | null
           channel?: string
           created_at?: string
           finished_at?: string | null
           id?: string
+          keeper_notes?: string
           owner_id?: string
+          recap?: string
           screen?: Json | null
           screen_channel?: string
           state?: Json
@@ -498,6 +536,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "games_campaign_fkey"
+            columns: ["campaign_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id", "owner_id"]
+          },
           {
             foreignKeyName: "games_owner_id_fkey"
             columns: ["owner_id"]
@@ -618,6 +663,76 @@ export type Database = {
           photo?: string | null
         }
         Relationships: []
+      }
+      roll_requests: {
+        Row: {
+          character_id: string
+          created_at: string
+          difficulty: number
+          game_id: string
+          id: string
+          loss_fail: string
+          loss_ok: string
+          net: number
+          note: string
+          owner_id: string
+          roll: Json | null
+          subject: string
+          target: number
+        }
+        Insert: {
+          character_id: string
+          created_at?: string
+          difficulty?: number
+          game_id: string
+          id?: string
+          loss_fail?: string
+          loss_ok?: string
+          net?: number
+          note?: string
+          owner_id?: string
+          roll?: Json | null
+          subject: string
+          target: number
+        }
+        Update: {
+          character_id?: string
+          created_at?: string
+          difficulty?: number
+          game_id?: string
+          id?: string
+          loss_fail?: string
+          loss_ok?: string
+          net?: number
+          note?: string
+          owner_id?: string
+          roll?: Json | null
+          subject?: string
+          target?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "roll_requests_character_id_owner_id_fkey"
+            columns: ["character_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id", "owner_id"]
+          },
+          {
+            foreignKeyName: "roll_requests_game_id_owner_id_fkey"
+            columns: ["game_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id", "owner_id"]
+          },
+          {
+            foreignKeyName: "roll_requests_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       screen_links: {
         Row: {
@@ -956,6 +1071,61 @@ export type Database = {
           },
         ]
       }
+      table_messages: {
+        Row: {
+          body: string
+          character_id: string
+          created_at: string
+          game_id: string
+          id: string
+          owner_id: string
+          read_at: string | null
+          title: string
+        }
+        Insert: {
+          body: string
+          character_id: string
+          created_at?: string
+          game_id: string
+          id?: string
+          owner_id?: string
+          read_at?: string | null
+          title: string
+        }
+        Update: {
+          body?: string
+          character_id?: string
+          created_at?: string
+          game_id?: string
+          id?: string
+          owner_id?: string
+          read_at?: string | null
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "table_messages_character_id_owner_id_fkey"
+            columns: ["character_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "characters"
+            referencedColumns: ["id", "owner_id"]
+          },
+          {
+            foreignKeyName: "table_messages_game_id_owner_id_fkey"
+            columns: ["game_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id", "owner_id"]
+          },
+          {
+            foreignKeyName: "table_messages_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -999,6 +1169,10 @@ export type Database = {
         Args: { p_body: string; p_character: string; p_token: string }
         Returns: string
       }
+      companion_answer_request: {
+        Args: { p_request: string; p_token: string }
+        Returns: Json
+      }
       companion_broadcast: {
         Args: { p_channel: string; p_event: string; p_payload: Json }
         Returns: undefined
@@ -1011,6 +1185,10 @@ export type Database = {
       }
       companion_d10: { Args: Record<PropertyKey, never>; Returns: number }
       companion_has_markup: { Args: { p: string }; Returns: boolean }
+      companion_inbox: {
+        Args: { p_character: string; p_token: string }
+        Returns: Json
+      }
       companion_int: {
         Args: { p: Json; p_hi: number; p_lo: number }
         Returns: number
@@ -1060,6 +1238,10 @@ export type Database = {
       companion_open: { Args: { p_token: string }; Returns: Json }
       companion_owner: { Args: { p_token: string }; Returns: string }
       companion_party: { Args: { p_game: string }; Returns: string[] }
+      companion_read_message: {
+        Args: { p_message: string; p_token: string }
+        Returns: undefined
+      }
       companion_register: {
         Args: { p_data: Json; p_player_name: string; p_token: string }
         Returns: string
@@ -1339,12 +1521,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1368,11 +1550,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1393,11 +1575,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1418,11 +1600,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1435,11 +1617,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

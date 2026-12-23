@@ -1,6 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/auth/auth'
-import type { Json } from '@/lib/database.types'
 import { supabase, type Tables } from '@/lib/supabase'
 import type { LegacyState } from '@/play/host'
 import type { StoryContent } from '@/stories/api'
@@ -58,39 +57,6 @@ export function useGame(id: string | undefined) {
       ])
       const game = asGame(row.data)
       return edition.data ? { ...game, story: edition.data as unknown as GameRow['story'] } : game
-    },
-  })
-}
-
-export function useStartGame() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ story, characterIds }: { story: { id: string; content: StoryContent }; characterIds: string[] }) => {
-      const firstScene = story.content.acts[0]?.scenes[0]?.id
-      if (!firstScene) throw new Error('Cette histoire n’a encore aucune scène.')
-      const state: GameState = { scene: firstScene, done: [], party: characterIds.map((characterId) => ({ characterId })) }
-      const { data, error } = await supabase
-        .from('games')
-        .insert({ story_id: story.id, state: state as unknown as Json })
-        .select('id')
-        .single()
-      if (error) throw error
-      return data.id
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: gameKeys.all }),
-  })
-}
-
-export function useUpdateGameState() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, state }: { id: string; state: GameState }) => {
-      const { error } = await supabase.from('games').update({ state: state as unknown as Json }).eq('id', id)
-      if (error) throw error
-    },
-    onSuccess: (_d, { id }) => {
-      qc.invalidateQueries({ queryKey: gameKeys.one(id) })
-      qc.invalidateQueries({ queryKey: gameKeys.all })
     },
   })
 }

@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
 
@@ -7,11 +7,14 @@ export interface SectionTab {
   label: string
   /** Match only this exact path (for the section's first tab). */
   end?: boolean
+  /** Other addresses this tab stands for. */
+  also?: string[]
 }
 
 /** A main-menu section (Histoires, Investigateurs): its title, its tabs, then the tab's page. */
 export function Section({ title, tabs }: { title: string; tabs: SectionTab[] }) {
   const t = useT()
+  const { pathname } = useLocation()
   return (
     <section className="flex flex-col gap-8">
       <header className="flex flex-col gap-4">
@@ -25,7 +28,7 @@ export function Section({ title, tabs }: { title: string; tabs: SectionTab[] }) 
               className={({ isActive }) =>
                 cn(
                   '-mb-px border-b-2 border-transparent px-3 py-2 text-xs font-semibold tracking-[0.14em] whitespace-nowrap text-muted-foreground uppercase hover:text-gold',
-                  isActive && 'border-gold text-gold',
+                  (isActive || tab.also?.includes(pathname)) && 'border-gold text-gold',
                 )
               }
             >

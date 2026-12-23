@@ -131,7 +131,7 @@ test('keeper creates an investigator, then plays a marketplace story', async ({ 
   test.setTimeout(90_000) // long flow: wizard, then game(s)
   await signUp(page)
 
-  await page.getByRole('link', { name: /^Investigateurs/ }).click()
+  await page.getByRole('link', { name: /^Atelier/ }).click()
   await page.getByRole('button', { name: 'Nouvel investigateur' }).click()
   await createJournalist(page, 'Ada Lark')
   await expect(page.getByRole('link', { name: 'Ada Lark' })).toBeVisible()
@@ -139,8 +139,7 @@ test('keeper creates an investigator, then plays a marketplace story', async ({ 
   await expect(page.getByText('SAN 60')).toBeVisible() // = POW
 
   // Marketplace story → start a game with that investigator
-  await page.getByRole('link', { name: 'Histoires', exact: true }).click()
-  await expect(page.getByRole('link', { name: 'Bibliothèque' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('link', { name: 'Bibliothèque', exact: true }).click()
   // The library shows French stories first (the app's language); The Silent Light is in English.
   await page.getByLabel("Langue de l'histoire").selectOption('en')
   const card = page.getByRole('link', { name: 'The Silent Light' })
@@ -160,11 +159,10 @@ test('keeper creates an investigator, then plays a marketplace story', async ({ 
 
 test('keeper adds a ready-made investigator, which then opens in the wizard like their own', async ({ page }) => {
   await signUp(page)
-  // Investigateurs opens on the ready-made ones; the keeper's own are under "Mes personnages"
-  await page.goto('/characters')
-  const tabs = page.getByRole('navigation', { name: 'Investigateurs' })
-  await expect(tabs.getByRole('link')).toHaveText(['Investigateurs', 'Mes personnages', 'Joueurs', 'Objets'])
-  await tabs.getByRole('link', { name: 'Mes personnages' }).click()
+  await page.goto('/atelier')
+  const tabs = page.getByRole('navigation', { name: 'Atelier' })
+  await expect(tabs.getByRole('link')).toHaveText(['Tout', 'Histoires', 'Investigateurs', 'Plans', 'Objets'])
+  await tabs.getByRole('link', { name: 'Investigateurs' }).click()
   await page.getByRole('button', { name: 'Investigateurs prêts à jouer' }).first().click()
   await expect(page).toHaveURL(/\/characters$/)
   const cards = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Ajouter .+ à mes personnages$/ }) })
@@ -553,32 +551,30 @@ test('keeper copies a marketplace story into their own stories', async ({ page }
   await page.getByRole('link', { name: 'The Silent Light' }).click()
   await page.getByRole('button', { name: 'Copier dans mes histoires' }).click()
   await expect(page.getByText('Mon histoire')).toBeVisible()
-  await page.getByRole('link', { name: 'Histoires', exact: true }).click()
-  await page.getByRole('link', { name: 'Mes histoires' }).click()
+  await page.goto('/stories/mine')
   await expect(page.getByRole('link', { name: 'The Silent Light' })).toBeVisible()
 })
 
-test('main menu: stories, investigators with their players, settings', async ({ page }) => {
+test('main menu: the Atelier gathers everything a keeper makes, players, settings', async ({ page }) => {
   test.setTimeout(90_000) // includes the creation wizard
   await signUp(page)
   const menu = page.getByRole('list').first()
-  await expect(menu.getByRole('link')).toHaveText([
-    /^Nouvelle partie/, /^Histoires/, /^Investigateurs/, /^Campagnes et séances/, /^Atelier d’écriture/, /^Réglages/,
-  ])
-  await expect(menu.getByRole('link', { name: /^Campagnes et séances/ })).toHaveAttribute('href', '/campaigns')
-  await expect(menu.getByRole('link', { name: /^Atelier d’écriture/ })).toHaveAttribute('href', '/write')
+  await expect(menu.getByRole('link')).toHaveText([/^Nouvelle partie/, /^Atelier/, /^Campagnes/, /^Réglages/])
 
-  // Histoires: library, my stories, import
-  await menu.getByRole('link', { name: /^Histoires/ }).click()
-  const storyTabs = page.getByRole('navigation', { name: 'Histoires' })
-  await expect(storyTabs.getByRole('link')).toHaveText(['Bibliothèque', 'Mes histoires', 'Créer', 'Importer', 'Plans'])
-  await expect(storyTabs.getByRole('link', { name: 'Mes histoires' })).toHaveAttribute('aria-current', 'page')
-  await storyTabs.getByRole('link', { name: 'Importer' }).click()
+  // Atelier: one block per kind of thing, each with its ways to start
+  await menu.getByRole('link', { name: /^Atelier/ }).click()
+  for (const name of ['Histoires', 'Investigateurs', 'Plans', 'Objets']) await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
+  for (const name of ['Créer avec l’IA', 'Écrire moi-même', 'Nouvel investigateur', 'Dessiner un plan', 'Voir les cartes']) {
+    await expect(page.getByRole('button', { name })).toBeVisible()
+  }
+  const tabs = page.getByRole('navigation', { name: 'Atelier' })
+  await tabs.getByRole('link', { name: 'Histoires' }).click()
+  await page.getByRole('button', { name: 'Importer', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Packs Grimoire' })).toBeVisible()
 
   // Investigateurs → Joueurs: add a player, create their investigator from their card
-  await page.getByRole('link', { name: 'Investigateurs', exact: true }).first().click()
-  await page.getByRole('navigation', { name: 'Investigateurs' }).getByRole('link', { name: 'Joueurs' }).click()
+  await tabs.getByRole('link', { name: 'Investigateurs' }).click()
+  await page.getByRole('button', { name: 'Joueurs', exact: true }).click()
   await expect(page.getByText('Aucun joueur')).toBeVisible()
   await page.getByRole('textbox', { name: 'Prénom' }).fill('Jo')
   await page.getByRole('button', { name: 'Ajouter un joueur' }).click()
@@ -602,9 +598,9 @@ test('main menu: stories, investigators with their players, settings', async ({ 
   await jo.getByRole('button', { name: 'Renommer' }).click()
   const joanna = page.getByRole('article', { name: 'Joanna' })
   await expect(joanna).toBeVisible()
-  await page.getByRole('navigation', { name: 'Investigateurs' }).getByRole('link', { name: 'Mes personnages' }).click()
+  await tabs.getByRole('link', { name: 'Investigateurs' }).click()
   await expect(page.getByText('joué par Joanna')).toBeVisible()
-  await page.getByRole('navigation', { name: 'Investigateurs' }).getByRole('link', { name: 'Joueurs' }).click()
+  await page.getByRole('button', { name: 'Joueurs', exact: true }).click()
   await joanna.getByRole('button', { name: 'Retirer' }).click()
   await joanna.getByRole('button', { name: 'Oui' }).click()
   await expect(page.getByRole('heading', { name: 'Sans joueur' })).toBeVisible()
@@ -720,13 +716,11 @@ test('the whole app follows the language chosen in settings', async ({ page }) =
   await page.getByRole('link', { name: 'Grimoire', exact: true }).click()
   await expect(page.getByText('Good evening, Keeper')).toBeVisible()
   const menu = page.getByRole('list').first()
-  await expect(menu.getByRole('link')).toHaveText([
-    /^New game/, /^Stories/, /^Investigators/, /^Campaigns and sessions/, /^Writing desk/, /^Settings/,
-  ])
+  await expect(menu.getByRole('link')).toHaveText([/^New game/, /^Workshop/, /^Campaigns/, /^Settings/])
 
-  await menu.getByRole('link', { name: /^Stories/ }).click()
-  await expect(page.getByRole('navigation', { name: 'Stories' }).getByRole('link')).toHaveText(['Library', 'My stories', 'Create', 'Import', 'Maps'])
-  await page.getByRole('link', { name: 'Library' }).click()
+  await menu.getByRole('link', { name: /^Workshop/ }).click()
+  await expect(page.getByRole('navigation', { name: 'Workshop' }).getByRole('link')).toHaveText(['All', 'Stories', 'Investigators', 'Maps', 'Items'])
+  await page.getByRole('link', { name: 'Library', exact: true }).click()
   await page.getByRole('link', { name: 'The Silent Light' }).click()
   await expect(page.getByRole('button', { name: 'Start the game' })).toBeVisible()
 
@@ -830,8 +824,7 @@ test.describe('AI features (fake Claude API)', () => {
 
   test('keeper imports page images into a private story', async ({ page }) => {
     await signUp(page)
-    await page.getByRole('link', { name: /^Histoires/ }).click()
-    await page.getByRole('link', { name: 'Importer', exact: true }).click()
+    await page.goto('/stories/import')
     await page.getByRole('tab', { name: 'Pages scannées (IA)' }).click()
     const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
     await page.getByTestId('page-input').setInputFiles([1, 2, 3].map((n) => ({ name: `page-${n}.png`, mimeType: 'image/png', buffer: png })))
@@ -846,8 +839,7 @@ test.describe('AI features (fake Claude API)', () => {
     await expect(page.getByText('Mon histoire')).toBeVisible()
     await expect(page.getByText('Front room')).toBeVisible()
 
-    await page.getByRole('link', { name: 'Histoires', exact: true }).click()
-    await page.getByRole('link', { name: 'Mes histoires' }).click()
+    await page.goto('/stories/mine')
     await expect(page.getByRole('link', { name: 'Clockwork' })).toBeVisible()
     await expect(page.getByText('Import privé')).toBeVisible()
   })
@@ -909,8 +901,8 @@ test.describe('AI features (fake Claude API)', () => {
 
   test('keeper creates an original story from the questionnaire', async ({ page }) => {
     await signUp(page)
-    await page.getByRole('link', { name: /^Histoires/ }).click()
-    await page.getByRole('navigation', { name: 'Histoires' }).getByRole('link', { name: 'Créer' }).click()
+    await page.getByRole('link', { name: /^Atelier/ }).click()
+    await page.getByRole('button', { name: 'Créer avec l’IA' }).click()
     await expect(page.getByRole('heading', { name: 'Créer une histoire', level: 1 })).toBeVisible()
 
     // 1. Setting: English story, a place of our own, the rest from "Inspire me"
@@ -943,8 +935,7 @@ test.describe('AI features (fake Claude API)', () => {
     // 6. Written: the story page opens
     await expect(page.getByRole('heading', { name: 'Mill of Silence', level: 1 })).toBeVisible({ timeout: 60_000 })
     await expect(page.getByText('Mon histoire')).toBeVisible()
-    await page.getByRole('link', { name: 'Histoires', exact: true }).click()
-    await page.getByRole('link', { name: 'Mes histoires' }).click()
+    await page.goto('/stories/mine')
     await expect(page.getByRole('link', { name: 'Mill of Silence' })).toBeVisible()
     await expect(page.getByText('Création privée')).toBeVisible()
   })

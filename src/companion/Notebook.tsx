@@ -4,6 +4,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
 import { useAddNote } from './api'
+import { OldMessages } from './InboxNotice'
 import { useSheetContext } from './SheetPage'
 
 const MAX_NOTE = 2000
@@ -106,6 +107,7 @@ export function Notebook() {
           <p className="font-serif text-lg text-muted-foreground italic">{t('Carnet vide.')}</p>
         )}
       </section>
+      {own && <OldMessages token={token} characterId={member.id} />}
     </div>
   )
 }

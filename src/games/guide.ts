@@ -1,5 +1,4 @@
-import type { Session } from '@/sessions/model'
-import { leads, sceneRoutes } from '@/sessions/leads'
+import { leads, sceneRoutes } from '@/writing/leads'
 import type { T } from '@/i18n/t'
 import { skillName } from '@/i18n/t'
 import { CATALOG } from '@/items/catalog'
@@ -134,7 +133,7 @@ export function search(index: Entry[], query: string, category?: Category) {
     .map((x) => x.entry)
 }
 
-export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene, seen?: Session['discoveries']) {
+export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene) {
   const overview = story.overview
   const local = (entries: string[] = []) => entries.find((s) => scene && (
     s.includes(`[[${scene.id}`) || scene.npcs.some((id) => s.includes(`{{npc:${id}}}`))
@@ -142,7 +141,7 @@ export function helpTopics(t: T, story: KeeperStory, scene?: KeeperScene, seen?:
   const person = story.npcs.find((n) => scene?.npcs.includes(n.id))
   const failure = scene?.flow.find((step) => step.failure)
   const options = story.investigation
-    ? leads(story.investigation, seen, sceneRoutes(story))
+    ? leads(story.investigation, sceneRoutes(story))
         .filter(({ status, clue }) => status === 'available' && !clue.decoy && clue.backup)
     : []
   const alternate = (options.find(({ clue }) => clue.scene === scene?.id) ?? options[0])?.clue

@@ -1,4 +1,4 @@
-import { BookOpen, Languages, Store } from 'lucide-react'
+import { BookOpen, ImageUp, Languages, Sparkles, Store } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -11,6 +11,8 @@ import { useMarketplaceStories, useMyStories, type StoryRow } from './api'
 import { StoryCard } from './StoryCard'
 import { ALL_LANGS, filterByLanguage, languageName, pickLanguage, storyLanguages } from './languages'
 import { useT } from '@/i18n/t'
+import { Drafts } from '@/writing/Drafts'
+import { NewStory } from '@/writing/NewStory'
 
 function StoryGrid({ stories, isPending, error, empty }: {
   stories: StoryRow[] | undefined
@@ -88,12 +90,12 @@ function FilteredGrid({ stories }: { stories: StoryRow[] }) {
   )
 }
 
-export function MarketplacePage() {
+export function LibraryPage() {
   const t = useT()
   const { data, isPending, error } = useMarketplaceStories()
   return (
     <section className="flex flex-col gap-6">
-      <Link className="font-heading text-2xl text-gold underline underline-offset-4" to="/community">{t("La prochaine enquête")} →</Link>
+      <h1 className="font-heading text-4xl">{t('Bibliothèque')}</h1>
       <p className="text-muted-foreground">{t("Des histoires prêtes à jouer, choisies par l'équipe Grimoire. Choisis-en une pour lancer une partie.")}</p>
       <StoryGrid
         stories={data}
@@ -117,9 +119,12 @@ export function MyStoriesPage() {
   const { data, isPending, error } = useMyStories()
   return (
     <section className="flex flex-col gap-6">
-      <div>
-        <Link className="font-heading text-2xl text-gold underline underline-offset-4" to="/write">{t('Atelier d’écriture')} →</Link>
+      <div className="flex flex-wrap gap-2">
+        <Button render={<Link to="/stories/create" />} nativeButton={false}><Sparkles data-icon="inline-start" /> {t('Créer avec l’IA')}</Button>
+        <NewStory />
+        <Button variant="outline" render={<Link to="/stories/import" />} nativeButton={false}><ImageUp data-icon="inline-start" /> {t('Importer')}</Button>
       </div>
+      <Drafts />
       <StoryGrid
         stories={data}
         isPending={isPending}
@@ -133,10 +138,6 @@ export function MyStoriesPage() {
                 {t("Crée une histoire originale avec l'aide de l'IA, importe les pages d'un scénario que tu possèdes, ou copie une histoire de la bibliothèque pour l'adapter.")}
               </EmptyDescription>
             </EmptyHeader>
-            <EmptyContent className="flex-row flex-wrap justify-center">
-              <Button render={<Link to="/stories/create" />} nativeButton={false}>{t('Créer une histoire')}</Button>
-              <Button variant="outline" render={<Link to="/stories/import" />} nativeButton={false}>{t('Importer une histoire')}</Button>
-            </EmptyContent>
           </Empty>
         }
       />

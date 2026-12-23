@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { useT } from '@/i18n/t'
 import { readStory } from '@/preparation/story'
-import { Section } from '@/sessions/Common'
+import { Panel } from '@/theme/Panel'
 import { KeeperReader } from '@/tools/scenarios/ScenarioPage'
 import { Upload } from './Media'
 import { asPack, exportManuscript, validateBook, workshop, type Manuscript } from './api'
@@ -75,8 +75,8 @@ function Editor({ initial }: { initial: Manuscript }) {
   return (
     <div className="space-y-6">
       <header className="space-y-3">
-        <Link to="/write" className="eyebrow text-gold">
-          ← {t('Atelier d’écriture')}
+        <Link to="/stories/mine" className="eyebrow text-gold">
+          ← {t('Mes histoires')}
         </Link>
         <h1 className="font-heading text-4xl wrap-anywhere sm:text-5xl">
           {book.meta.title || t('Nouvelle enquête')}
@@ -126,7 +126,7 @@ function Editor({ initial }: { initial: Manuscript }) {
         </details>
       ))}
       {showChecks && (
-        <Section title={t('Vérifications')}>
+        <Panel title={t('Vérifications')}>
           {issues.map((i, n) => (
             <button
               type="button"
@@ -141,7 +141,7 @@ function Editor({ initial }: { initial: Manuscript }) {
             <p key={i}>{t(e)}</p>
           ))}
           {!problem && !issues.length && !parsed.warnings.length && <p>{t('Aucun problème détecté.')}</p>}
-        </Section>
+        </Panel>
       )}
       {writer.problem && (
         <div role="alert" className="space-y-2">
@@ -181,7 +181,7 @@ function Editor({ initial }: { initial: Manuscript }) {
         </div>
       )}
       {writer.remote && (
-        <Section
+        <Panel
           title={
             writer.recovered
               ? t('Copie récupérée dans cet onglet')
@@ -206,7 +206,7 @@ function Editor({ initial }: { initial: Manuscript }) {
               {t('Remplacer par ma version')}
             </Button>
           </div>
-        </Section>
+        </Panel>
       )}
       {exportError && <p role="alert">{t('Export impossible. Vérifie les fichiers du pack.')}</p>}
       <div className="grid items-start gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12">
@@ -279,8 +279,8 @@ function Editor({ initial }: { initial: Manuscript }) {
                   </Button>
                 </div>
                 {saved.story_id && (
-                  <Link className="inline-block text-gold underline" to={`/first-game?story=${saved.story_id}`}>
-                    {t('Préparer cette histoire')} {latest && `· v${latest.num}`} →
+                  <Link className="inline-block text-gold underline" to={`/stories/${saved.story_id}`}>
+                    {t('Jouer cette histoire')} {latest && `· v${latest.num}`} →
                   </Link>
                 )}
                 {saved.editions.map((ed) => (
@@ -291,11 +291,6 @@ function Editor({ initial }: { initial: Manuscript }) {
                     <p>
                       v{ed.num} · {ed.title} · {t.date(ed.created)}
                     </p>
-                    {saved.origin === 'original' && (
-                      <Link className="text-sm text-gold underline" to={'/community?edition=' + ed.id}>
-                        {t('Mes soumissions')}
-                      </Link>
-                    )}
                     <EditionPreview id={saved.id} edition={ed} />
                     <Button disabled={disabled} variant="outline" onClick={() => ask(ed.id)}>
                       {t('Restaurer dans le brouillon')}

@@ -37,6 +37,7 @@ export function CharactersPage() {
       <header className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-muted-foreground">{t("Ils gardent leur progression d'une histoire à l'autre.")}</p>
         <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" render={<Link to="/characters/joueurs" />} nativeButton={false}>{t('Joueurs')}</Button>
           <PregensLink />
           <Button render={<Link to="/characters/new" />} nativeButton={false}>
             <UserPlus data-icon="inline-start" />

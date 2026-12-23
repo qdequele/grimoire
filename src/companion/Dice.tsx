@@ -6,12 +6,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
-import { isLoss, useRollCheck, useRollDice, useRollSan, type CompanionMember } from './api'
+import { useRollCheck, useRollDice, useRollSan, type CompanionMember } from './api'
 import { checkDice, freeDice } from './dice3d/dice'
 import { DiceTray } from './dice3d/DiceTray'
 import { RollResult, Stepper, useThrow } from './RollResult'
 import {
-  DICE_SIDES, diceFormula, effectText, keptTens, LEVEL_LABEL, MAX_DICE, MAX_MODIFIER, MAX_NET, netLabel, subjectName,
+  DICE_SIDES, diceFormula, effectText, isLoss, keptTens, LEVEL_LABEL, MAX_DICE, MAX_MODIFIER, MAX_NET, netLabel, subjectName,
   type Roll, type RollSubject,
 } from './rolls'
 import { useSheetContext } from './SheetPage'

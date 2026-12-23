@@ -38,14 +38,13 @@ export function dataKeys(): string[] {
     'Décris le lieu en une phrase au moins.', 'Description trop longue (1500 caractères au plus).', 'Plan impossible. Réessaie.', // map action
     'Art déco', 'Classique', // SKIN_LABEL (theme/skin.ts touches the DOM on import)
     // Labels passed as props, then translated by the component (Section, NameForm, Stat, nav).
-    'Histoires', 'Bibliothèque', 'Mes histoires', 'Importer', 'Investigateurs', 'Mes personnages', 'Joueurs', 'Réglages',
+    'Atelier', 'Tout', 'Histoires', 'Bibliothèque', 'Campagnes', 'Investigateurs', 'Plans', 'Joueurs', 'Réglages',
     'Renommer', 'Ajouter un joueur', 'PV', 'Chance', 'PM', '{label} : {detail}',
     'SAN', 'Fiche', 'Dés', 'Carnet', // companion stat tiles and sheet tabs
-    ...Object.values(LEVEL_LABEL), 'Réussite', 'Majeure', 'Extrême', // companion rolls
+    ...Object.values(LEVEL_LABEL), 'Réussite', 'Majeure', 'Extrême', 'Réussite majeure', 'Réussite extrême', // companion rolls and requests
     'Concept', 'Caractéristiques', 'Valeurs dérivées', "Compétences d'occupation", 'Intérêts personnels', 'Profil', 'Récapitulatif',
     // Messages built outside components, shown through t() / tMsg().
     'Tu as déjà un joueur avec ce prénom.',
-    'Cette histoire n’a encore aucune scène.',
     'Aucun fichier story.json dans ce pack.',
     'Ce pack contient plusieurs histoires : importe-les une par une.',
     'story.json n’est pas un JSON valide.',

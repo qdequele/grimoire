@@ -46,6 +46,9 @@ export function subjectName(t: T, key: string): string {
   }
 }
 
+/** What the server takes as a loss (companion_roll_loss): "0", "1", "1D6", "1D4+1". */
+export const isLoss = (v: string) => /^([0-9]{1,2}|[1-9]?D(2|3|4|6|8|10|20|100)(\+[0-9]{1,2})?)$/i.test(v.trim())
+
 /** Skill keys the server accepts (the app's own shape, see companion_clean_character). */
 export const rollableSkillKey = (key: string) => key.length <= 84 && /^[a-z][a-z0-9-]*(:.+)?$/.test(key) && !/[<>&"]/.test(key)
 

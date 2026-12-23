@@ -7,7 +7,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useT } from '@/i18n/t'
+import type { KeeperStory } from '@/preparation/story'
+import { Tabs } from '@/theme/Panel'
+import type { RollPreset } from './authored'
 import { linkUrl, useCreateLink, useGameLinks, useRevokeLink, type TableLink } from './links'
+import { MessagesTab, RollsTab } from './TableTalk'
 
 export interface TableMember { id: string; name: string; player?: string; photo?: string | null }
 
@@ -28,21 +32,15 @@ function useLinkActions(gameId: string) {
   const t = useT()
   const create = useCreateLink()
   const revoke = useRevokeLink()
-  const fail = (e: unknown) =>
-    toast.error(
-      (e as Error).message === 'seat_taken'
-        ? t('Cet investigateur a déjà une place dans la séance.')
-        : t((e as Error).message),
-    )
+  const fail = (e: unknown) => toast.error(t((e as Error).message))
   return {
     busy: create.isPending || revoke.isPending,
-    create: (characterId?: string, allowCreation = false) =>
-      create.mutateAsync({ gameId, characterId, allowCreation }).catch(fail),
+    create: (characterId?: string) => create.mutateAsync({ gameId, characterId }).catch(fail),
     revoke: (link: TableLink) => revoke.mutateAsync({ linkId: link.id, gameId }).catch(fail),
     replace: async (link: TableLink) => {
       try {
         await revoke.mutateAsync({ linkId: link.id, gameId })
-        await create.mutateAsync({ gameId, allowCreation: link.allow_creation })
+        await create.mutateAsync({ gameId })
       } catch (e) {
         fail(e)
       }
@@ -98,124 +96,88 @@ function MemberRow({ gameId, member, link }: { gameId: string; member: TableMemb
   )
 }
 
+type Tab = 'links' | 'messages' | 'rolls'
+/** A tab to open on, with the roll a scene proposes. */
+export interface TableOpening { tab: Tab; preset?: RollPreset }
+
 /**
- * Shared documents and public rolls, opt-in creation before play and individual invitations.
- * Session seats take precedence over personal links.
+ * "Joueurs à la table": the table link and the personal links, private messages, rolls to ask for.
  */
-export function TableLinksDialog({ gameId, party, open, onOpenChange, openLobby }: {
-  openLobby?: () => void
+export function TableLinksDialog({ gameId, party, story, opening, onOpenChange }: {
   gameId: string
   party: TableMember[]
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  story: KeeperStory | null
+  /** Null: closed. */
+  opening: TableOpening | null
+  onOpenChange: (opening: TableOpening | null) => void
 }) {
   const t = useT()
-  const links = useGameLinks(gameId, open)
-  const a = useLinkActions(gameId)
-  const [allowCreation, setAllowCreation] = useState(false)
-  const tableLink = links.data?.find((l) => l.character_id === null)
-  const personal = (id: string) => links.data?.find((l) => l.character_id === id)
-
+  const tab = opening?.tab ?? 'links'
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={!!opening} onOpenChange={(open) => !open && onOpenChange(null)}>
       <DialogContent
         showCloseButton={false}
         className="max-h-[calc(100svh-2rem)] gap-5 overflow-y-auto border border-gold/50 bg-card p-6 font-serif ring-0 sm:max-w-md"
       >
         <header className="flex flex-col gap-2">
-          <span className="eyebrow">{t('Joueurs à la table')}</span>
-          <DialogTitle className="font-heading text-2xl font-normal">{t('Liens des joueurs')}</DialogTitle>
-          <span className="deco-rule" />
-          <DialogDescription className="font-serif text-base text-muted-foreground">
-            {t(
-              'Pour jouer ensemble, ouvre l’accueil dans « Séance » et approuve chaque place. Envoie les liens personnels en privé uniquement.',
-            )}
-          </DialogDescription>
-          <DialogClose
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="absolute top-3 right-3"
-                aria-label={t('Fermer')}
-              />
-            }
-          >
+          <DialogTitle className="font-heading text-2xl font-normal">{t('Joueurs à la table')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('Liens, messages privés et jets demandés aux joueurs.')}</DialogDescription>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-3 right-3" aria-label={t('Fermer')} />}>
             <X />
           </DialogClose>
         </header>
-        {openLobby && <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={openLobby}>
-          {t('Séance')} · {t('Places')} · {t('Jets')} · {t('Messages')}
-        </Button>}
-
-        {links.isError && (
-          <Button variant="outline" onClick={() => void links.refetch()}>{t('Réessayer')}</Button>
-        )}
-        <section className="flex flex-col gap-3">
-          <h3 className="eyebrow">{t('Lien de la table')}</h3>
-          <p className="text-sm text-muted-foreground">
-            {t('Documents et jets publics, sans accès aux fiches.')}
-          </p>
-          {links.isPending || links.isFetching ? (
-            <Skeleton className="mx-auto size-52" />
-          ) : links.isError ? null : tableLink ? (
-            <>
-              {tableLink.allow_creation && (
-                <p className="text-center text-sm text-gold">{t('Création autorisée hors séance')}</p>
-              )}
-              <LinkQr link={tableLink} />
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="outline" onClick={() => a.copy(tableLink)}>
-                  <Copy /> {t('Copier')}
-                </Button>
-                <Button variant="ghost" disabled={a.busy} onClick={() => a.replace(tableLink)}>
-                  <RefreshCw /> {t('Révoquer et remplacer')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={a.busy}
-                  onClick={() => {
-                    setAllowCreation(false)
-                    void a.revoke(tableLink)
-                  }}
-                >
-                  <Link2Off /> {t('Révoquer le lien')}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={allowCreation}
-                  onChange={(e) => setAllowCreation(e.target.checked)}
-                />
-                {t('Autoriser la création de nouveaux investigateurs avant la séance')}
-              </label>
-              <Button
-                className="self-center"
-                disabled={a.busy}
-                onClick={() => a.create(undefined, allowCreation)}
-              >
-                <Plus /> {t('Créer le lien de la table')}
-              </Button>
-            </>
-          )}
-        </section>
-
-        <section className="flex flex-col gap-1">
-          <h3 className="eyebrow">{t('Liens personnels')}</h3>
-          <p className="text-sm text-muted-foreground">{t('Un lien par investigateur : il ne montre que sa fiche.')}</p>
-          {links.isPending || links.isError ? null : party.length ? (
-            <ul className="mt-1 flex flex-col" hidden={links.isFetching}>
-              {party.map((m) => <MemberRow key={m.id} gameId={gameId} member={m} link={personal(m.id)} />)}
-            </ul>
-          ) : (
-            <p className="text-sm italic text-muted-foreground">{t('Aucun investigateur de ton compte dans cette partie.')}</p>
-          )}
-        </section>
+        <Tabs<Tab>
+          choices={[['links', t('Liens')], ['messages', t('Messages')], ['rolls', t('Jets')]]}
+          value={tab}
+          set={(next) => onOpenChange({ tab: next })}
+        />
+        {tab === 'links' ? <LinksTab gameId={gameId} party={party} />
+          : !party.length ? <p className="text-lg text-muted-foreground italic">{t('Aucun investigateur de ton compte dans cette partie.')}</p>
+          : tab === 'messages' ? <MessagesTab gameId={gameId} party={party} story={story} />
+          : <RollsTab key={JSON.stringify(opening?.preset ?? null)} gameId={gameId} party={party} preset={opening?.preset} />}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function LinksTab({ gameId, party }: { gameId: string; party: TableMember[] }) {
+  const t = useT()
+  const links = useGameLinks(gameId, true)
+  const a = useLinkActions(gameId)
+  const tableLink = links.data?.find((l) => l.character_id === null)
+  const personal = (id: string) => links.data?.find((l) => l.character_id === id)
+  return (
+    <>
+      {links.isError && <Button variant="outline" onClick={() => void links.refetch()}>{t('Réessayer')}</Button>}
+      <section className="flex flex-col gap-3">
+        <h3 className="eyebrow">{t('Lien de la table')}</h3>
+        <p className="text-sm text-muted-foreground">{t('Chacun ouvre ce lien sur son téléphone, puis choisit ou crée son investigateur.')}</p>
+        {links.isPending ? (
+          <Skeleton className="mx-auto size-52" />
+        ) : links.isError ? null : tableLink ? (
+          <>
+            <LinkQr link={tableLink} />
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => a.copy(tableLink)}><Copy /> {t('Copier')}</Button>
+              <Button variant="ghost" disabled={a.busy} onClick={() => a.replace(tableLink)}><RefreshCw /> {t('Révoquer et remplacer')}</Button>
+              <Button variant="ghost" disabled={a.busy} onClick={() => void a.revoke(tableLink)}><Link2Off /> {t('Révoquer le lien')}</Button>
+            </div>
+          </>
+        ) : (
+          <Button className="self-center" disabled={a.busy} onClick={() => a.create()}><Plus /> {t('Créer le lien de la table')}</Button>
+        )}
+      </section>
+      <section className="flex flex-col gap-1">
+        <h3 className="eyebrow">{t('Liens personnels')}</h3>
+        <p className="text-sm text-muted-foreground">{t('Un lien par investigateur : il ne montre que sa fiche.')}</p>
+        {links.isPending || links.isError ? null : party.length ? (
+          <ul className="mt-1 flex flex-col">
+            {party.map((m) => <MemberRow key={m.id} gameId={gameId} member={m} link={personal(m.id)} />)}
+          </ul>
+        ) : (
+          <p className="text-sm italic text-muted-foreground">{t('Aucun investigateur de ton compte dans cette partie.')}</p>
+        )}
+      </section>
+    </>
   )
 }

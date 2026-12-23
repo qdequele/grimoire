@@ -13,7 +13,7 @@ export default defineConfig({
     ...(hasLegacy
       ? [{ name: 'legacy', testMatch: 'legacy.spec.ts', use: { baseURL: 'http://localhost:8000' } }]
       : []),
-    { name: 'app', testMatch: ['app.spec.ts', 'preparation.spec.ts', 'evenings.spec.ts', 'continuity.spec.ts'], use: { baseURL: 'http://localhost:5173' } },
+    { name: 'app', testMatch: ['app.spec.ts', 'play.spec.ts', 'writing.spec.ts'], use: { baseURL: 'http://localhost:5173' } },
     // Keeper (desktop) and a player's phone (390×844, no account) side by side.
     { name: 'companion', testMatch: 'companion.spec.ts', use: { baseURL: 'http://localhost:5173' } },
     // The drawn décors: lights on their own depth, nothing floating (dev gallery, no database).

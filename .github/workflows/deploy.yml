@@ -44,7 +44,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/gen-community-schema.mjs --check
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm exec playwright install --with-deps chromium
@@ -73,7 +72,7 @@ jobs:
           done
           curl -fsS -X OPTIONS "$API_URL/functions/v1/import-story" >/dev/null
           pnpm exec vitest run --config vitest.db.config.ts
-          VITE_DISCORD_BRIDGE_ENABLED=true GRIMOIRE_LOCAL_BRIDGE_E2E=1 GRIMOIRE_LOCAL_CATALOG_E2E=1 pnpm e2e --workers=2
+          pnpm e2e --workers=2
 
   supabase:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

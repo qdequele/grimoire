@@ -20,7 +20,8 @@ import { StoryText } from '@/tools/scenarios/StoryText'
 import '@/items/items.css'
 import { RollDialog, type RollTarget } from './Dice'
 import { rollMessage } from './rolls'
-import { StatTiles, type SheetContext } from './SheetPage'
+import { InboxNotice } from './InboxNotice'
+import { ChangeLink, StatTiles, type SheetContext } from './SheetPage'
 import { useTable, useTableSound, type TableDocument, type TableView as Table } from './table'
 
 /** What the décor shows before the keeper's game has set a scene. */
@@ -153,28 +154,6 @@ function shownDocument(table: Table | undefined): TableDocument | null {
   return { id: `screen:${h.key}`, key: h.key, title: h.title, ...(h.text ? { text: h.text } : {}), ...(image ? { image } : {}), createdAt: '' }
 }
 
-/** A table invitation never needs a character, even on a phone. */
-export function SharedTable({ token }: { token: string }) {
-  const t = useT()
-  const table = useTable(token, true).data
-  const [reading, setReading] = useState<TableDocument | null>(null)
-  const pushed = shownDocument(table)
-  const documents = table?.documents ?? []
-  const place = placeName(t, table ? shownScene(table.screen) : null)
-  return <>
-    {place && <h2 className="font-heading text-xl">{place}</h2>}
-    <Box className="flex flex-col gap-2 p-4">
-      <h2 className="eyebrow">{t('Documents')}</h2>
-      <DocumentList documents={pushed ? [pushed, ...documents.filter((d) => d.key !== pushed.key)] : documents} onOpen={setReading} />
-    </Box>
-    <Box className="flex flex-col gap-2 p-4">
-      <h2 className="eyebrow">{t('Jets de la table')}</h2>
-      <RollList rolls={table?.rolls ?? []} names={new Map()} />
-    </Box>
-    <DocumentDialog doc={reading} onClose={() => setReading(null)} />
-  </>
-}
-
 export function TableView({ ctx, onPhoto }: { ctx: SheetContext; onPhoto: () => void }) {
   const t = useT()
   const { token, view, live, member } = ctx
@@ -281,6 +260,7 @@ export function TableView({ ctx, onPhoto }: { ctx: SheetContext; onPhoto: () => 
             <StatTiles token={token} view={view} member={member} onRoll={setRolling} compact />
           </div>
         </Box>
+        <InboxNotice token={token} characterId={member.id} className="bg-background/90" />
       </aside>
 
       {/* What the table shares: the keeper's documents, everyone's rolls. */}
@@ -360,6 +340,7 @@ export function TableView({ ctx, onPhoto }: { ctx: SheetContext; onPhoto: () => 
               {sound ? t('Ambiance sonore : oui') : t('Ambiance sonore : non')}
             </Button>
             <SkinToggle />
+            {!view.focus && <ChangeLink token={token} />}
           </div>
         </DialogContent>
       </Dialog>

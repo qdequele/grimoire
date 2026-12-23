@@ -1,6 +1,5 @@
 import { graphSchema } from '@/writing/graph'
 import { z } from 'zod'
-import { libraryBriefs, type LibraryBrief } from './library'
 import type { PublicStory } from '@/tools/scenarios/stories'
 
 // The public reader normally consumes validated, bundled packs. Imported and
@@ -83,11 +82,10 @@ const reader = z.object({
   trackers: list(z.object({ id, label: z.string(), max: number, unit: text, help: text })),
 }) satisfies z.ZodType<PublicStory>
 
-export type KeeperStory = z.infer<typeof reader> & { brief?: LibraryBrief }
+export type KeeperStory = z.infer<typeof reader>
 export type KeeperScene = z.infer<typeof scene>
 
-export function readStory(content: unknown, original = false): KeeperStory | null {
+export function readStory(content: unknown): KeeperStory | null {
   const result = reader.safeParse(content)
-  if (!result.success) return null
-  return original ? { ...result.data, brief: libraryBriefs.get(result.data.meta.id) } : result.data
+  return result.success ? result.data : null
 }

@@ -15,7 +15,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { FeedbackDialog } from '@/feedback/FeedbackDialog'
 import { supabase } from '@/lib/supabase'
@@ -24,9 +23,12 @@ import { LandingPage } from '@/landing/LandingPage'
 import { LegalLinks } from '@/legal/LegalPage'
 import { cn } from '@/lib/utils'
 
+// The Atelier's pages keep their own addresses.
+const ATELIER = /^\/(atelier|write|characters|stories\/(mine|create|import|maps))(\/|$)/
 const NAV = [
-  { to: '/stories', label: 'Histoires' },
-  { to: '/characters', label: 'Investigateurs' },
+  { to: '/stories', label: 'Bibliothèque' },
+  { to: '/atelier', label: 'Atelier' },
+  { to: '/campaigns', label: 'Campagnes' },
   { to: '/settings', label: 'Réglages' },
 ]
 
@@ -35,22 +37,7 @@ function AccountMenu() {
   const { session } = useAuth()
   const profile = useProfile()
   const [feedback, setFeedback] = useState(false)
-  const [confirmExit, askToExit] = useState(false)
   async function signOut() {
-    if (session && typeof indexedDB !== 'undefined') {
-      try {
-        const { vault } = await import('@/field/kit')
-        if (await (await vault()).hasKits(session.user.id)) {
-          askToExit(true)
-          return
-        }
-      } catch {
-        // Storage or the notebook reader is unavailable. Leave a way to
-        // sign out of a shared computer, even if we cannot count copies.
-        askToExit(true)
-        return
-      }
-    }
     await supabase.auth.signOut()
   }
   return (
@@ -90,22 +77,6 @@ function AccountMenu() {
       </DropdownMenuContent>
     </DropdownMenu>
     {/* Outside the menu, which unmounts its content when it closes. */}
-    <Dialog open={confirmExit} onOpenChange={askToExit}>
-      <DialogContent>
-        <DialogTitle>{t('Effacer les carnets hors ligne ?')}</DialogTitle>
-        <DialogDescription>
-          {t(
-            'La déconnexion efface les carnets sur cet appareil. Avant de partir, importe tes notes ou ouvre chaque carnet et choisis « Exporter les notes ».',
-          )}
-        </DialogDescription>
-        <Button variant="outline" onClick={() => askToExit(false)}>
-          {t('Annuler')}
-        </Button>
-        <Button variant="destructive" onClick={() => supabase.auth.signOut()}>
-          {t('Effacer et se déconnecter')}
-        </Button>
-      </DialogContent>
-    </Dialog>
     <FeedbackDialog open={feedback} onOpenChange={setFeedback} />
     </>
   )
@@ -140,7 +111,8 @@ export function AppLayout() {
   const t = useT()
   const { session, ready } = useAuth()
   // The home screen has its own big title block, like the legacy menu: no top bar there.
-  const isHome = useLocation().pathname === '/'
+  const { pathname } = useLocation()
+  const isHome = pathname === '/'
 
   if (!ready) {
     return (
@@ -173,7 +145,7 @@ export function AppLayout() {
                   className={({ isActive }) =>
                     cn(
                       'px-0.5 py-1.5 text-[0.625rem] font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase hover:text-gold sm:px-3 sm:text-xs sm:tracking-[0.14em]',
-                      isActive && 'text-gold',
+                      (n.to === '/atelier' ? ATELIER.test(pathname) : isActive && !ATELIER.test(pathname)) && 'text-gold',
                     )
                   }
                 >

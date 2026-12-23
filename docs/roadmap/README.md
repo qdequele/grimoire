@@ -1,3 +1,7 @@
+> **Superseded on 23 December 2026.** The app was cut back: live sessions, the shared board and
+> projection, Discord, offline notebooks, the community catalogue, polls and guided preparation were
+> removed. These pages are kept for the record. See `CLAUDE.md` for what the app does now.
+
 # A night of investigative horror
 
 Grimoire helps a Keeper prepare and run an investigation with friends, around a table or across the world. The best test of the product is whether that group wants to play together again. Start with the person who volunteered to run their first Call of Cthulhu game. Keep experienced Keepers one click away from their library and in-progress games.

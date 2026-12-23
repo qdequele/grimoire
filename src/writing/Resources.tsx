@@ -1,5 +1,3 @@
-import { MapCut, Plan } from '@/sessions/MapCut'
-import type { PlayerView } from './graph'
 import { links } from './links'
 import { ImageChoice } from './Media'
 import type { PackRow } from '@/stories/packStorage'
@@ -9,7 +7,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/t'
-import { Section } from '@/sessions/Common'
+import { Panel } from '@/theme/Panel'
 import { Block, Choice, Text, Toggle, type Fields } from './Fields'
 import { emptyGraph, newId, type Graph } from './graph'
 
@@ -18,7 +16,7 @@ export function Cast({ book, change, pack }: Fields & { pack: PackRow }) {
   const scenes = book.acts.flatMap((a) => a.scenes)
   return (
     <div className="space-y-7">
-      <Section title={t('Personnages')}>
+      <Panel title={t('Personnages')}>
         {book.npcs?.map((npc, i) => (
           <Block
             key={npc.id}
@@ -80,8 +78,8 @@ export function Cast({ book, change, pack }: Fields & { pack: PackRow }) {
         >
           {t('Ajouter un personnage')}
         </Button>
-      </Section>
-      <Section title={t('Lieux et menaces')}>
+      </Panel>
+      <Panel title={t('Lieux et menaces')}>
         {book.investigation?.places.map((p, i) => {
           const edit = (fn: (row: Graph['places'][number]) => void) =>
             change((b) => fn(b.investigation!.places[i]))
@@ -148,15 +146,6 @@ export function Cast({ book, change, pack }: Fields & { pack: PackRow }) {
                   })
                 }
               />
-              <LocationPlan
-                current={p.playerView}
-                set={(view) =>
-                  edit((a) => {
-                    if (view) a.playerView = view
-                    else delete a.playerView
-                  })
-                }
-              />
             </Block>
           )
         })}
@@ -174,7 +163,7 @@ export function Cast({ book, change, pack }: Fields & { pack: PackRow }) {
             {t('Plans')}
           </Link>
         </div>
-      </Section>
+      </Panel>
     </div>
   )
 }
@@ -182,7 +171,7 @@ export function Cast({ book, change, pack }: Fields & { pack: PackRow }) {
 export function Roles({ book, change }: Fields) {
   const t = useT()
   return (
-    <Section title={t('Motivations personnelles')}>
+    <Panel title={t('Motivations personnelles')}>
       <p>{t('Attribue les rôles pendant la préparation. Chaque secret est privé jusqu’à son envoi explicite.')}</p>
       {book.investigation?.roles.map((p, i) => {
         const edit = (fn: (row: Graph['roles'][number]) => void) => change((b) => fn(b.investigation!.roles[i]))
@@ -255,7 +244,7 @@ export function Roles({ book, change }: Fields) {
       >
         {t('Ajouter un rôle')}
       </Button>
-    </Section>
+    </Panel>
   )
 }
 
@@ -273,7 +262,7 @@ export function Props({ book, change, pack }: Fields & { pack: PackRow }) {
   }
   const styles = Object.entries(types).map(([v, [text]]) => [v, text] as [string, string])
   return (
-    <Section title={t('Documents')}>
+    <Panel title={t('Documents')}>
       <div className="flex flex-wrap items-end gap-3">
         <Choice label={t('Modèle')} value={style} options={styles} set={(v) => set(v as Style)} />
         <Button
@@ -399,52 +388,6 @@ export function Props({ book, change, pack }: Fields & { pack: PackRow }) {
           </Block>
         )
       })}
-    </Section>
-  )
-}
-
-function LocationPlan({ current, set }: { current?: PlayerView; set: (view?: PlayerView) => void }) {
-  const t = useT()
-  const [drawing, open] = useState(false)
-  return (
-    <div className="space-y-3 rounded-lg border border-gold/25 bg-black/10 p-4">
-      <h4 className="font-heading text-lg text-gold">{t('Plan des joueurs')}</h4>
-      <p className="text-sm">
-        {t(
-          'Seul l’extrait visible est conservé dans le brouillon. Tu choisiras quand le montrer pendant la séance.',
-        )}
-      </p>
-      {current && !drawing && (
-        <details className="space-y-2">
-          <summary className="cursor-pointer">{current.title}</summary>
-          <Plan tiles={current.tiles} title={current.title} />
-          <p className="whitespace-pre-wrap">{current.note}</p>
-        </details>
-      )}
-      {drawing ? (
-        <>
-          <MapCut
-            save={(view) => {
-              set(view)
-              open(false)
-            }}
-          />
-          <Button variant="outline" onClick={() => open(false)}>
-            {t('Annuler')}
-          </Button>
-        </>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => open(true)}>
-            {current ? t('Remplacer le plan des joueurs') : t('Préparer un extrait du plan')}
-          </Button>
-          {current && (
-            <Button variant="ghost" onClick={() => set()}>
-              {t('Retirer l’extrait')}
-            </Button>
-          )}
-        </div>
-      )}
-    </div>
+    </Panel>
   )
 }

@@ -1,10 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
-import type { Database, Json } from '../../src/lib/database.types'
-import type { Session } from '../../src/sessions/model'
+import type { Database } from '../../src/lib/database.types'
 
 const api = process.env.SUPABASE_URL!
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(api).hostname)) {
-  throw new Error('These tests create accounts and configure moderation. Use a disposable local Supabase stack.')
+  throw new Error('These tests create accounts. Use a disposable local Supabase stack.')
 }
 const key = process.env.SUPABASE_ANON_KEY!
 export const client = (k = key) => createClient<Database>(api, k, { auth: { persistSession: false } })
@@ -49,40 +48,5 @@ export async function table(prepare?: (db: ReturnType<typeof client>, owner: str
     .select('id')
     .single()
     .throwOnError()
-  const host = async (action = 'view', input: Record<string, unknown> = {}): Promise<Session> => {
-    const closeKey = ['end', 'finish'].includes(action) ? (await host()).closeKey : undefined
-    const { data } = await db
-      .rpc('keeper_session', {
-        p_game: game.id,
-        p_action: action,
-        p_data: { op: uuid(), session: current?.id, revision: current?.revision, closeKey, ...input } as Json,
-      })
-      .throwOnError()
-    return data as unknown as Session
-  }
-  let current: Session | undefined
-  current = await host('open', { agreement: 'Pause at any time.' })
-  const code = current.code!
-  const seat = async (device: string, action = 'view', input: Record<string, unknown> = {}, invite = code) => {
-    const { data } = await anon
-      .rpc('seat_session', {
-        p_code: invite,
-        p_device: device,
-        p_action: action,
-        p_data: { op: uuid(), ...input } as Json,
-      })
-      .throwOnError()
-    return data as unknown as Session
-  }
-  const claim = async (device: string, index = 0) => {
-    const request = await seat(device, 'claim', { nickname: 'Reader', character: people[index].id })
-    const grant = request.me!.id
-    current = await host('approve', { seat: grant })
-    return grant
-  }
-  const begin = async () => {
-    current = await host('start')
-    return current
-  }
-  return { db, id, stranger, anon, game, story, people, code, host, seat, claim, begin, session: current.id }
+  return { db, id, stranger, anon, game, story, people }
 }

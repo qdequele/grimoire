@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/t'
-import { Section } from '@/sessions/Common'
+import { Panel } from '@/theme/Panel'
 import { Block, Choice, Text, Toggle, type Fields } from './Fields'
 import { PathMap } from './PathMap'
 import { links } from './links'
@@ -147,7 +147,7 @@ export function Routes({ book, change }: Fields) {
               ))}
             </div>
           )}
-          <Section title={t('Conclusions et fins')}>
+          <Panel title={t('Conclusions et fins')}>
             {graph.conclusions.map((c, i) => (
               <Block
                 key={c.id}
@@ -207,8 +207,8 @@ export function Routes({ book, change }: Fields) {
               </Block>
             ))}
             <Button onClick={() => addFact(t('Nouvelle conclusion'))}>{t('Ajouter une conclusion')}</Button>
-          </Section>
-          <Section title={t('Indices')}>
+          </Panel>
+          <Panel title={t('Indices')}>
             {graph.clues.map((x, i) => {
               const update = (fn: (row: Graph['clues'][number]) => void) => edit((g) => fn(g.clues[i]))
               return (
@@ -306,7 +306,7 @@ export function Routes({ book, change }: Fields) {
                 </Block>
               )
             })}
-          </Section>
+          </Panel>
         </>
       )}
     </div>

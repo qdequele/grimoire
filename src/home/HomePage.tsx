@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
 import { useProfile } from '@/auth/auth'
-import { useCharacters, usePlayers } from '@/characters/api'
+import { useCharacters } from '@/characters/api'
 import { Button } from '@/components/ui/button'
 import { useMyGames } from '@/games/api'
 import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
-import { HomePreparation } from '@/preparation/HomePreparation'
+import { Prepared } from './Prepared'
 import { useMyStories } from '@/stories/api'
 import { Epigraph, Masthead } from '@/theme/Masthead'
 
@@ -31,7 +31,6 @@ export function HomePage() {
   const games = useMyGames()
   const stories = useMyStories()
   const characters = useCharacters()
-  const players = usePlayers()
   const last = games.data?.[0]
   const name = profile.data?.display_name
 
@@ -49,21 +48,20 @@ export function HomePage() {
         )}
         <MenuItem to="/stories" label={t('Nouvelle partie')} meta={t("choisir l'histoire puis les investigateurs")} primary={!last} />
         <MenuItem
-          to="/stories/mine"
-          label={t('Histoires')}
-          meta={[t('bibliothèque'), stories.data && t.n(stories.data.length, '{n} histoire personnelle', '{n} histoires personnelles'), t('import')].filter(Boolean).join(' · ')}
+          to="/atelier"
+          label={t('Atelier')}
+          meta={[
+            t('créer'),
+            stories.data && t.n(stories.data.length, '{n} histoire', '{n} histoires'),
+            characters.data && t.n(characters.data.length, '{n} investigateur', '{n} investigateurs'),
+            t('plans et objets'),
+          ].filter(Boolean).join(' · ')}
         />
-        <MenuItem
-          to="/characters/mine"
-          label={t('Investigateurs')}
-          meta={characters.data && players.data ? `${t.n(characters.data.length, '{n} investigateur', '{n} investigateurs')} · ${t.n(players.data.length, '{n} joueur', '{n} joueurs')}` : undefined}
-        />
-        <MenuItem to="/campaigns" label={t("Campagnes et séances")} meta={t("résumés, progression et rendez-vous")} />
-        <MenuItem to="/write" label={t('Atelier d’écriture')} />
+        <MenuItem to="/campaigns" label={t('Campagnes')} meta={t('tes parties et leurs résumés')} />
         <MenuItem to="/settings" label={t('Réglages')} meta={t('thème, langue')} />
       </ul>
       <div className={cn('flex flex-col gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pt-2', !last && 'row-start-2')}>
-        <HomePreparation returning={!!last} />
+        <Prepared />
         {games.data?.length ? (
           <>
             <p className="eyebrow">{t('Parties en cours')}</p>
