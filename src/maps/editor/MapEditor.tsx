@@ -154,14 +154,15 @@ export interface MapEditorProps {
   lang: Lang
   /** localStorage key of the draft (kept between visits). */
   storageKey: string
+  legacyStorageKey?: string
   /** Shown above the map: the app's "describe → map" panel. Gets a setter to load a map. */
   header?: (load: (doc: MapDoc) => void, doc: MapDoc) => ReactNode
 }
 
-export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
+export function MapEditor({ lang, storageKey, legacyStorageKey, header }: MapEditorProps) {
   const t = useT()
   // The server and the first browser render show the same map; a saved draft replaces it after.
-  const [hist, setHist] = useState<{ doc: MapDoc; past: MapDoc[]; future: MapDoc[] }>(() => ({ doc: savedDraft(storageKey) ?? randomMap('building', 7, lang), past: [], future: [] }))
+  const [hist, setHist] = useState<{ doc: MapDoc; past: MapDoc[]; future: MapDoc[] }>(() => ({ doc: savedDraft(storageKey) ?? (legacyStorageKey ? savedDraft(legacyStorageKey) : null) ?? randomMap('building', 7, lang), past: [], future: [] }))
   const { doc, past, future } = hist
   const [tool, setTool] = useState<Tool>({ k: 'room' })
   const [rot, setRot] = useState<0 | 1 | 2 | 3>(0)

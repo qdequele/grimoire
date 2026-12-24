@@ -61,7 +61,9 @@ export function useSaveCharacter() {
       if (error) throw error
       return asCharacter(row)
     },
-    onSuccess: () => {
+    onSuccess: (row) => {
+      qc.setQueryData<CharacterRow[]>(characterKeys.mine(row.owner_id), rows =>
+        rows && [...rows.filter(c => c.id !== row.id), row].sort((a, b) => a.data.name.localeCompare(b.data.name)))
       qc.invalidateQueries({ queryKey: characterKeys.all })
       qc.invalidateQueries({ queryKey: playerKeys.all })
     },

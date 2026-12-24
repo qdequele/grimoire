@@ -38,7 +38,7 @@ export function dataKeys(): string[] {
     'Décris le lieu en une phrase au moins.', 'Description trop longue (1500 caractères au plus).', 'Plan impossible. Réessaie.', // map action
     'Art déco', 'Classique', // SKIN_LABEL (theme/skin.ts touches the DOM on import)
     // Labels passed as props, then translated by the component (Section, NameForm, Stat, nav).
-    'Atelier', 'Tout', 'Histoires', 'Bibliothèque', 'Campagnes', 'Investigateurs', 'Plans', 'Joueurs', 'Réglages',
+    'Mes histoires', 'Mes personnages', 'Prétirés', 'Objets', 'Histoires', 'Bibliothèque', 'Campagnes', 'Investigateurs', 'Plans', 'Joueurs', 'Réglages',
     'Renommer', 'Ajouter un joueur', 'PV', 'Chance', 'PM', '{label} : {detail}',
     'SAN', 'Fiche', 'Dés', 'Carnet', // companion stat tiles and sheet tabs
     ...Object.values(LEVEL_LABEL), 'Réussite', 'Majeure', 'Extrême', 'Réussite majeure', 'Réussite extrême', // companion rolls and requests

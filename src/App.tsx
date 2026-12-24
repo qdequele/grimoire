@@ -2,11 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams } from 'react-router'
 import { AppLayout, RequireAuth } from '@/AppLayout'
-import { AtelierPage } from '@/atelier/AtelierPage'
 import { AuthProvider } from '@/auth/auth'
 import { LoginPage } from '@/auth/LoginPage'
 import { OAuthConsentPage } from '@/auth/OAuthConsentPage'
-import { CharacterSheetPage } from '@/characters/CharacterSheetPage'
 import { CharactersPage } from '@/characters/CharactersPage'
 import { PlayersPage } from '@/characters/PlayersPage'
 import { PregensPage } from '@/characters/pregens/PregensPage'
@@ -54,13 +52,18 @@ function GameRoute() {
   return <Suspense fallback={<PageLoading />}><GamePage key={id} /></Suspense>
 }
 
-// Everything a keeper makes. The pages keep their own addresses.
-const ATELIER_TABS = [
-  { to: '/atelier', label: 'Tout' },
-  { to: '/stories/mine', label: 'Histoires', also: ['/stories/create', '/stories/import'] },
-  { to: '/characters/mine', label: 'Investigateurs', also: ['/characters', '/characters/joueurs'] },
-  { to: '/stories/maps', label: 'Plans' },
-  { to: '/characters/objets', label: 'Objets' },
+const STORY_TABS = [
+  { to: '/stories/mine', label: 'Mes histoires' },
+  { to: '/stories', label: 'Bibliothèque', end: true },
+]
+const INVESTIGATOR_TABS = [
+  { to: '/characters/mine', label: 'Mes personnages' },
+  { to: '/characters/joueurs', label: 'Joueurs' },
+  { to: '/characters', label: 'Prétirés', end: true },
+]
+const RESOURCE_TABS = [
+  { to: '/resources/maps', label: 'Plans' },
+  { to: '/resources/items', label: 'Objets' },
 ]
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } })
@@ -121,26 +124,42 @@ const router = createBrowserRouter([
       { path: 'write/:id', lazy: () => import('@/writing/EditorPage').then((m) => ({ Component: m.EditorPage })) },
       { path: 'first-game', element: <Moved to="/stories" /> },
       { path: 'prepare/:id', element: <Moved to="/" /> },
-      { path: 'stories', element: <LibraryPage /> },
+      { path: 'atelier', element: <Moved to="/stories/mine" /> },
       {
-        element: <Section title="Atelier" tabs={ATELIER_TABS} />,
+        path: 'stories',
+        element: <Section title="Histoires" tabs={STORY_TABS} />,
         children: [
-          { path: 'atelier', element: <AtelierPage /> },
-          { path: 'stories/mine', element: <MyStoriesPage /> },
-          { path: 'stories/create', element: <CreateStoryPage /> },
-          { path: 'stories/import', element: <ImportPage /> },
-          { path: 'stories/maps', element: <MapsPage /> },
-          { path: 'characters', element: <PregensPage /> },
-          { path: 'characters/mine', element: <CharactersPage /> },
-          { path: 'characters/joueurs', element: <PlayersPage /> },
-          { path: 'characters/objets', element: <ItemsPage /> },
-          { path: 'characters/pretires', element: <Moved to="/characters" /> },
+          { index: true, element: <LibraryPage /> },
+          { path: 'mine', element: <MyStoriesPage /> },
+          { path: 'create', element: <CreateStoryPage /> },
+          { path: 'import', element: <ImportPage /> },
+          { path: 'maps', element: <Moved to="/resources/maps" /> },
         ],
       },
       { path: 'stories/:id', element: <StoryPage /> },
+      {
+        path: 'characters',
+        element: <Section title="Investigateurs" tabs={INVESTIGATOR_TABS} />,
+        children: [
+          { index: true, element: <PregensPage /> },
+          { path: 'mine', element: <CharactersPage /> },
+          { path: ':id', element: <CharactersPage /> },
+          { path: 'joueurs', element: <PlayersPage /> },
+          { path: 'objets', element: <Moved to="/resources/items" /> },
+          { path: 'pretires', element: <Moved to="/characters" /> },
+        ],
+      },
       { path: 'characters/new', element: <CharacterWizardPage /> },
-      { path: 'characters/:id', element: <CharacterSheetPage /> },
       { path: 'characters/:id/edit', element: <CharacterWizardPage /> },
+      {
+        path: 'resources',
+        element: <Section title="Ressources" tabs={RESOURCE_TABS} />,
+        children: [
+          { index: true, element: <Moved to="/resources/maps" /> },
+          { path: 'maps', element: <MapsPage /> },
+          { path: 'items', element: <ItemsPage /> },
+        ],
+      },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'admin/feedback', element: <FeedbackInboxPage /> },
       { path: 'marketplace', element: <Moved to="/stories" /> },

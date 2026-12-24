@@ -559,6 +559,38 @@ export type Database = {
           },
         ]
       }
+      keeper_creations: {
+        Row: {
+          body: Json
+          id: string
+          kind: string
+          owner_id: string
+          revision: number
+        }
+        Insert: {
+          body: Json
+          id?: string
+          kind: string
+          owner_id?: string
+          revision?: number
+        }
+        Update: {
+          body?: Json
+          id?: string
+          kind?: string
+          owner_id?: string
+          revision?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "keeper_creations_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       keeper_preparations: {
         Row: {
           draft: Json
