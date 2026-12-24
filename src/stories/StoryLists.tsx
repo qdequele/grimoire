@@ -1,6 +1,6 @@
-import { BookOpen, ImageUp, Languages, Sparkles, Store } from 'lucide-react'
+import { BookOpen, Languages, Store } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -12,7 +12,6 @@ import { StoryCard } from './StoryCard'
 import { ALL_LANGS, filterByLanguage, languageName, pickLanguage, storyLanguages } from './languages'
 import { useT } from '@/i18n/t'
 import { Drafts } from '@/writing/Drafts'
-import { NewStory } from '@/writing/NewStory'
 
 function StoryGrid({ stories, isPending, error, empty }: {
   stories: StoryRow[] | undefined
@@ -95,7 +94,6 @@ export function LibraryPage() {
   const { data, isPending, error } = useMarketplaceStories()
   return (
     <section className="flex flex-col gap-6">
-      <h1 className="font-heading text-4xl">{t('Bibliothèque')}</h1>
       <p className="text-muted-foreground">{t("Des histoires prêtes à jouer, choisies par l'équipe Grimoire. Choisis-en une pour lancer une partie.")}</p>
       <StoryGrid
         stories={data}
@@ -119,11 +117,6 @@ export function MyStoriesPage() {
   const { data, isPending, error } = useMyStories()
   return (
     <section className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-2">
-        <Button render={<Link to="/stories/create" />} nativeButton={false}><Sparkles data-icon="inline-start" /> {t('Créer avec l’IA')}</Button>
-        <NewStory />
-        <Button variant="outline" render={<Link to="/stories/import" />} nativeButton={false}><ImageUp data-icon="inline-start" /> {t('Importer')}</Button>
-      </div>
       <Drafts />
       <StoryGrid
         stories={data}

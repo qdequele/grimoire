@@ -6,7 +6,8 @@ import { signUp } from './helpers.ts'
 // The writing desk: from the Atelier to a playable version.
 
 async function startWriting(page: Page, title: string) {
-  await page.goto('/atelier')
+  await page.goto('/stories/mine')
+  await page.getByRole('button', { name: 'Nouvelle histoire' }).click()
   await page.getByRole('button', { name: 'Écrire moi-même' }).click()
   await page.getByRole('textbox', { name: 'Titre de l’enquête' }).fill(title)
   await page.getByRole('button', { name: 'Commencer à écrire' }).click()
@@ -53,7 +54,7 @@ test('writes a case, keeps changes private until publication, and restores an ed
   expect(response.ok()).toBe(true)
   expect(response.request().postDataJSON().prefixes).toHaveLength(2)
   await page.goto('/stories/mine')
-  await expect(page.getByRole('button', { name: 'Écrire moi-même' }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Nouvelle histoire' }).first()).toBeVisible()
   await expect(page.getByText('Les rails de minuit')).toHaveCount(0)
 })
 
@@ -137,7 +138,8 @@ test('keeps a failed save through refresh and compares it with a concurrent edit
 
 test('A clue edited only in the investigation graph reaches the keeper’s guide, with the scene’s roll ready to ask', async ({ page }) => {
   await signUp(page)
-  await page.goto('/atelier')
+  await page.goto('/stories/mine')
+  await page.getByRole('button', { name: 'Nouvelle histoire' }).click()
   await page.getByRole('button', { name: 'Écrire moi-même' }).click()
   await page.getByRole('button', { name: 'Ouvrir un exemple à modifier' }).click()
   await page.getByRole('button', { name: /Le chemin des indices/ }).click()

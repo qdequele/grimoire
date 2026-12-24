@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react'
+import { Plus, Save, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -11,9 +11,11 @@ import { useLang } from '@/settings/lang'
 import { useComposeMap } from './api'
 import { MapEditor } from './editor/MapEditor'
 import { MAP_KIND_LABEL } from './editor/labels'
-import { MAP_KINDS, type MapDoc, type MapKind } from './kit/model.ts'
+import type { Original } from '@/lib/creations'
+import { useMapCollection } from './collection'
+import { emptyMap, MAP_KINDS, type MapDoc, type MapKind } from './kit/model.ts'
 
-// Histoires → Plans (/stories/maps): the map editor, plus "describe the place and Grimoire draws it".
+// Ressources → Plans (/resources/maps): the map editor, plus "describe the place and Grimoire draws it".
 
 const DESCRIPTION_MAX = 1500
 
@@ -66,6 +68,71 @@ function Describe({ load }: { load: (doc: MapDoc) => void }) {
 }
 
 export function MapsPage() {
+  const t = useT()
   const lang = useLang((s) => s.lang)
-  return <MapEditor lang={lang} storageKey="grimoire-map-app" header={(load) => <Describe load={load} />} />
+  const { entries, change, error, storageKey } = useMapCollection()
+  const [active, select] = useState<Original<MapDoc>>()
+  const [removing, confirm] = useState(false)
+
+  function save(doc: MapDoc, original?: Original<MapDoc>) {
+    const body = { ...doc, title: doc.title.trim() }
+    change.mutate({ body, original }, {
+      onSuccess: row => {
+        select({ ...row, body })
+        confirm(false)
+        toast.success(t('Plan enregistré.'))
+      },
+    })
+  }
+  return (
+    <MapEditor lang={lang} storageKey={storageKey} legacyStorageKey="grimoire-map-app" header={(load, doc) => (
+      <div className="space-y-4 print:hidden">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="mr-auto font-heading text-2xl">{t('Mes plans')}</h2>
+          <Button variant="outline" disabled={change.isPending} onClick={() => {
+            select(undefined)
+            confirm(false)
+            load(emptyMap(doc.kind))
+          }}><Plus />{t('Créer un plan')}</Button>
+          <Button disabled={!doc.title.trim() || change.isPending} onClick={() => save(doc, active)}>
+            <Save />{active ? t('Enregistrer les modifications') : t('Ajouter à mes plans')}
+          </Button>
+        </div>
+        {!!entries.length && (
+          <div className="flex flex-wrap gap-2">
+            {entries.map(row => (
+              <Button key={row.id} variant="outline" aria-pressed={row.id === active?.id}
+                className="max-w-full aria-pressed:border-gold aria-pressed:text-gold"
+                disabled={change.isPending} onClick={() => {
+                  confirm(false)
+                  select(row)
+                  load(row.body)
+                }}>
+                <span className="truncate">{row.body.title}</span>
+                <span className="text-xs opacity-70">{row.body.cols} × {row.body.rows}</span>
+              </Button>
+            ))}
+          </div>
+        )}
+        {!doc.title.trim() && <p className="text-sm text-gold">{t('Donne un titre au plan pour l’enregistrer.')}</p>}
+        {active && <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="mr-auto wrap-anywhere">{active.body.title}</span>
+          <Button variant="ghost" disabled={!doc.title.trim() || change.isPending} onClick={() => save(doc)}>
+            {t('Enregistrer une copie')}
+          </Button>
+          {removing ? <>
+            <Button variant="destructive" disabled={change.isPending} onClick={() =>
+              change.mutate({ remove: active }, { onSuccess: () => { select(undefined); confirm(false) } })
+            }>{t('Confirmer la suppression')}</Button>
+            <Button variant="ghost" onClick={() => confirm(false)}>{t('Annuler')}</Button>
+          </> : <Button variant="ghost" onClick={() => confirm(true)}>{t('Supprimer')}</Button>}
+        </div>}
+        {(error || change.error) && <p role="alert">{t('Collection indisponible ou modifiée. Recharge avant de réessayer.')}</p>}
+        <details>
+          <summary className="cursor-pointer text-sm text-gold">{t('Générer avec l’IA')}</summary>
+          <Describe load={load} />
+        </details>
+      </div>
+    )} />
+  )
 }

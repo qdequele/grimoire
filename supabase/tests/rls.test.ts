@@ -422,3 +422,19 @@ describe('private preparation and atomic launch', () => {
     expect((await alice.client.from('keeper_preparations').insert({ story_id: data.story_id, draft: data.draft })).error).toBeNull()
   })
 })
+
+describe('private map and item originals', () => {
+  it.each(['map', 'item'])('keeps each %s readable and editable only by its owner', async kind => {
+    const body = kind === 'map' ? { title: 'The attic' } : { name: 'Brass key' }
+    const mine = alice.client.from('keeper_creations')
+    const other = bob.client.from('keeper_creations')
+    const { data } = await mine.insert({ kind, body }).select('id').single().throwOnError()
+    expect((await other.select().eq('id', data.id)).data).toEqual([])
+    expect((await other.update({ revision: 2 }).eq('id', data.id).select()).data).toEqual([])
+    expect((await other.delete().eq('id', data.id).select()).data).toEqual([])
+    expect((await other.insert({ kind, body, owner_id: alice.id })).error).not.toBeNull()
+    expect((await mine.update({ revision: 2 }).eq('id', data.id).eq('revision', 1).select('id')).data).toEqual([data])
+    expect((await mine.delete().eq('id', data.id).eq('revision', 1).select()).data).toEqual([])
+    expect((await mine.delete().eq('id', data.id).select('id')).data).toEqual([data])
+  })
+})

@@ -1,6 +1,6 @@
-// Investigateurs, first tab (/characters): twelve ready-made 1920s investigators. A keeper
+// Investigateurs, Prétirés (/characters): twelve ready-made 1920s investigators. A keeper
 // reads one's sheet and adds it to their account, where it becomes an ordinary investigator.
-import { BookOpen, Check, UserPlus } from 'lucide-react'
+import { Check, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -128,16 +128,5 @@ export function PregensPage() {
         </DialogContent>
       </Dialog>
     </section>
-  )
-}
-
-/** Link from "Mes personnages" to the ready-made investigators. */
-export function PregensLink({ className }: { className?: string }) {
-  const t = useT()
-  return (
-    <Button variant="outline" className={className} render={<Link to="/characters" />} nativeButton={false}>
-      <BookOpen data-icon="inline-start" />
-      {t('Investigateurs prêts à jouer')}
-    </Button>
   )
 }

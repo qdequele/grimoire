@@ -15,6 +15,8 @@ import { hasMarkup } from '@/characters/character'
 import { skillName, useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
 import { SKILLS } from '@/rules/d100'
+import type { Original } from '@/lib/creations'
+import { useItemCollection } from './collection'
 import { useGiveItem } from './api'
 import { ART_IDS, type ArtId } from './arts'
 import { CATALOG } from './catalog'
@@ -34,8 +36,8 @@ export interface StoryItemChoice {
   card: Card
 }
 
-type Tab = 'catalog' | 'story' | 'new'
-type Pick = { tab: 'catalog'; id: string } | { tab: 'story'; itemId: string }
+type Tab = 'mine' | 'catalog' | 'story' | 'new'
+type Pick = { tab: 'catalog' | 'mine'; id: string } | { tab: 'story'; itemId: string }
 
 const ALL = 'all'
 
@@ -227,6 +229,7 @@ export function GiveItemDialog({ open, onOpenChange, characterId, characterName,
 }) {
   const t = useT()
   const give = useGiveItem()
+  const { entries } = useItemCollection(open)
   // The story's tab first when it has items of its own; its documents alone are given from the document itself.
   const [tab, setTab] = useState<Tab>(storyItems.some((x) => !x.itemId.startsWith('handout:')) ? 'story' : 'catalog')
   const [kind, setKind] = useState<ItemKind | typeof ALL>(ALL)
@@ -244,8 +247,11 @@ export function GiveItemDialog({ open, onOpenChange, characterId, characterName,
   const made = useMemo(() => draftCard(draft), [draft])
 
   const catalog = useMemo(() => searchCatalog(t, query, kind === ALL ? undefined : kind), [t, query, kind])
+  const personal = pick?.tab === 'mine' ? entries.find(row => row.id === pick.id)?.body : undefined
   const chosen: { card: Card; gift: Parameters<typeof give.mutateAsync>[0] } | null =
-    tab === 'new'
+    tab === 'mine' && personal
+      ? { card: personal, gift: { characterId, card: personal } }
+      : tab === 'new'
       ? made.card && { card: made.card, gift: { characterId, card: made.card } }
       : tab === 'catalog' && pick?.tab === 'catalog'
         ? (() => {
@@ -285,6 +291,7 @@ export function GiveItemDialog({ open, onOpenChange, characterId, characterName,
         <Tabs value={tab} onValueChange={(v) => { setTab(v as Tab); setPick(null) }}>
           <TabsList variant="line">
             {storyItems.length > 0 && <TabsTrigger value="story">{t('Histoire')} ({storyItems.length})</TabsTrigger>}
+            {!!entries.length && <TabsTrigger value="mine">{t('Mes objets')}</TabsTrigger>}
             <TabsTrigger value="catalog">{t('Catalogue')}</TabsTrigger>
             <TabsTrigger value="new">{t('Créer une carte')}</TabsTrigger>
           </TabsList>
@@ -329,6 +336,13 @@ export function GiveItemDialog({ open, onOpenChange, characterId, characterName,
               )}
             </div>
           )}
+          {tab === 'mine' && (
+            <CardPicker
+              cards={entries.map(row => ({ key: row.id, card: row.body, source: { kind: 'keeper' } }))}
+              selected={pick?.tab === 'mine' ? pick.id : null}
+              onSelect={id => setPick({ tab: 'mine', id })}
+            />
+          )}
           {tab === 'story' && (
             <CardPicker
               cards={storyItems.map((s) => ({ key: s.itemId, card: s.card, source: { kind: 'story', storyId: s.storyId, itemId: s.itemId } }))}
@@ -337,13 +351,7 @@ export function GiveItemDialog({ open, onOpenChange, characterId, characterName,
             />
           )}
           {tab === 'new' && (
-            <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_16rem]">
-              <NewCardForm draft={draft} set={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
-              <div className="flex flex-col gap-2 md:sticky md:top-0 md:self-start">
-                <p className="eyebrow">{t('Aperçu')}</p>
-                <ItemCard card={made.card ?? { ...draftCard({ ...draft, name: draft.name.trim() || t('Nouvel objet'), damage: draft.damage || '1D6' }).card ?? { name: t('Nouvel objet'), kind: draft.kind } }} source={{ kind: 'keeper' }} as="h4" />
-              </div>
-            </div>
+            <CardEditor draft={draft} setDraft={setDraft} />
           )}
         </div>
         {pickedTemplate && (
@@ -357,6 +365,62 @@ export function GiveItemDialog({ open, onOpenChange, characterId, characterName,
           <Button onClick={submit} disabled={!chosen || give.isPending}>
             {chosen ? t('Donner « {item} »', { item: localCard(t, chosen.card, chosen.gift.catalogId ? { kind: 'catalog', id: chosen.gift.catalogId } : undefined).name }) : t('Donner')}
           </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CardEditor({ draft, setDraft }: { draft: Draft; setDraft: React.Dispatch<React.SetStateAction<Draft>> }) {
+  const t = useT()
+  const made = draftCard(draft)
+  return (
+    <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_16rem]">
+      <NewCardForm draft={draft} set={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
+      <div className="flex flex-col gap-2 md:sticky md:top-0 md:self-start">
+        <p className="eyebrow">{t('Aperçu')}</p>
+        <ItemCard card={made.card ?? { ...draftCard({ ...draft, name: draft.name.trim() || t('Nouvel objet'), damage: draft.damage || '1D6' }).card ?? { name: t('Nouvel objet'), kind: draft.kind } }} source={{ kind: 'keeper' }} as="h4" />
+      </div>
+    </div>
+  )
+}
+
+function toDraft(card: Card): Draft {
+  const weapon = card.weapon
+  return {
+    ...EMPTY, name: card.name, kind: card.kind, art: card.art ?? KIND_ART[card.kind],
+    text: card.text ?? '', uses: card.uses?.toString() ?? '', unit: card.unit ?? EMPTY.unit,
+    ammo: card.ammo ?? '', bonusSkill: card.bonus?.skill ?? '', bonusNote: card.bonus?.note ?? '',
+    skill: weapon?.skill ?? EMPTY.skill, damage: weapon?.damage ?? '', db: weapon?.db ?? true,
+    range: weapon?.range ?? '', rate: weapon?.rate ?? '1', malfunction: weapon?.malfunction?.toString() ?? '',
+  }
+}
+
+export function ItemEditor({ original, close }: { original?: Original<Card>; close: () => void }) {
+  const t = useT()
+  const { change } = useItemCollection()
+  const [draft, setDraft] = useState(() => original ? toDraft(original.body) : EMPTY)
+  const [removing, confirm] = useState(false)
+  const { card, problem } = draftCard(draft)
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !change.isPending) close() }}>
+      <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-4xl" showCloseButton={!change.isPending}>
+        <DialogTitle className="pr-8 text-2xl">{original ? t('Modifier l’objet') : t('Créer un objet')}</DialogTitle>
+        <CardEditor draft={draft} setDraft={setDraft} />
+        {change.error && <p role="alert">{t('Collection indisponible ou modifiée. Recharge avant de réessayer.')}</p>}
+        <div className="sticky -bottom-4 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-popover py-3">
+          {original && !removing && <Button variant="ghost" className="mr-auto" onClick={() => confirm(true)}>{t('Supprimer')}</Button>}
+          {problem && draft.name && <span className="text-sm">{t(problem)}</span>}
+          <Button variant="outline" disabled={change.isPending} onClick={() => removing ? confirm(false) : close()}>{t('Annuler')}</Button>
+          {removing && original ? (
+            <Button variant="destructive" disabled={change.isPending}
+              onClick={() => change.mutate({ remove: original }, { onSuccess: close })}>{t('Confirmer la suppression')}</Button>
+          ) : (
+            <Button disabled={!card || change.isPending}
+              onClick={() => card && change.mutate({ body: card, original }, { onSuccess: close })}>
+              {original ? t('Enregistrer les modifications') : t('Ajouter à mes objets')}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

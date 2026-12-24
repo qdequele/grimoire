@@ -1,8 +1,10 @@
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { CharacterWizardPage } from '@/characters/wizard/CharacterWizardPage'
 // The one way to start a game: choose the investigators on the story's page, then play. Notes are
 // optional; "Garder pour plus tard" keeps both until the evening (keeper_preparations).
 import { Play, UserPlus } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useCharacters } from '@/characters/api'
 import { PREGENS, pregenData } from '@/characters/pregens/pregens'
@@ -39,6 +41,7 @@ function Form({ story, open }: { story: StoryRow; open: Preparation | null }) {
   const characters = useCharacters()
   const launch = useLaunch()
   const keep = useKeepPreparation()
+  const [creating, setCreating] = useState(false)
   const [party, setParty] = useState<string[]>(open?.draft.party ?? [])
   const [notes, setNotes] = useState(open?.draft.notes.general ?? '')
   // An investigator deleted since the draft was kept no longer counts.
@@ -69,10 +72,19 @@ function Form({ story, open }: { story: StoryRow; open: Preparation | null }) {
         <summary className="cursor-pointer text-sm text-gold">{t('Investigateurs prêts à jouer')}</summary>
         <div className="flex flex-col gap-2 pt-3">{ready.map((p) => row(`p:${p.id}`, p.name, pregenData(p, t.lang).occupation))}</div>
       </details>
-      <Button variant="outline" render={<Link to="/characters/new" />} nativeButton={false}>
+      <Button variant="outline" disabled={busy || chosen.length >= MAX_PARTY || !characters.data} onClick={() => setCreating(true)}>
         <UserPlus data-icon="inline-start" />
         {t('Créer un investigateur')}
       </Button>
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <DialogContent className="max-h-[92svh] overflow-y-auto overscroll-contain p-6 sm:max-w-5xl">
+          <DialogTitle className="sr-only">{t('Nouvel investigateur')}</DialogTitle>
+          {creating && <CharacterWizardPage onCreated={id => {
+            setParty([...chosen, id])
+            setCreating(false)
+          }} />}
+        </DialogContent>
+      </Dialog>
       <details open={!!notes}>
         <summary className="cursor-pointer text-sm text-gold">{t('Mes notes de préparation (facultatif)')}</summary>
         <Textarea className="mt-3" rows={5} maxLength={3000} value={notes} aria-label={t('Mes notes de préparation')}

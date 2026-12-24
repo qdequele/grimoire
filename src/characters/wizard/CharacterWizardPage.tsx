@@ -33,10 +33,10 @@ function DeleteAction({ id }: { id: string }) {
 }
 
 /** `/characters/new` and `/characters/:id/edit`: the keeper's wizard. */
-export function CharacterWizardPage() {
+export function CharacterWizardPage({ onCreated }: { onCreated?: (id: string) => void }) {
   const t = useT()
   const { id } = useParams()
-  const editing = !!id && id !== 'new'
+  const editing = !onCreated && !!id && id !== 'new'
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const existing = useCharacter(editing ? id : undefined)
@@ -44,7 +44,7 @@ export function CharacterWizardPage() {
   const { draftKey } = keeperWizardHost
   // "Créer un personnage" from a player's card: /characters/new?joueur=<player id>.
   // Kept from the first render: changing step rewrites the query string.
-  const [forPlayer] = useState(() => params.get('joueur'))
+  const [forPlayer] = useState(() => onCreated ? null : params.get('joueur'))
   const [fresh] = useState<CreationDraft | null>(() => {
     if (editing) return null
     const d = loadLocalDraft(draftKey)
@@ -59,13 +59,14 @@ export function CharacterWizardPage() {
       // Editing the sheet keeps what the investigator earned in play.
       const progress = editing ? existing.data?.data.progress : undefined
       const continuity = editing ? existing.data?.data.continuity : undefined
-      await save.mutateAsync({
+      const row = await save.mutateAsync({
         id: editing ? id : undefined,
         data: { ...toCharacterData(draft), ...(progress ? { progress } : {}), ...(continuity ? { continuity } : {}) },
         playerId: draft.playerId || null,
       })
       if (!editing) saveLocalDraft(draftKey, null)
       toast.success(t('{name} est enregistré.', { name: draft.name.trim() }))
+      if (onCreated) return onCreated(row.id)
       navigate(forPlayer ? '/characters/joueurs' : editing ? `/characters/${id}` : '/characters/mine')
     } catch (e) {
       toast.error(t((e as Error).message))
@@ -76,6 +77,7 @@ export function CharacterWizardPage() {
     <WizardHostProvider value={keeperWizardHost}>
       <CharacterWizard
         key={editing ? id : 'new'}
+        embedded={!!onCreated}
         initial={initial}
         editing={editing}
         onSave={onSave}

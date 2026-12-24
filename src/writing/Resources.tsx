@@ -159,7 +159,7 @@ export function Cast({ book, change, pack }: Fields & { pack: PackRow }) {
           >
             {t('Ajouter un lieu')}
           </Button>
-          <Link className="text-sm text-gold underline" to="/stories/maps" target="_blank">
+          <Link className="text-sm text-gold underline" to="/resources/maps" target="_blank">
             {t('Plans')}
           </Link>
         </div>

@@ -1,5 +1,5 @@
 // An investigator's full presentation sheet: who they are, their characteristics, skills, profile and
-// what play has changed. Shown on its own page (/characters/:id) and above the game screen when the
+// what play has changed. Shown beside the investigator list (/characters/:id) and above the game screen when the
 // keeper clicks an investigator's name there.
 import type { ReactNode } from 'react'
 import { skillName, useT, type T } from '@/i18n/t'
@@ -61,7 +61,7 @@ export function CharacterSheet({ character: c, actions, headingLevel = 1, items,
     .join(' · ')
 
   return (
-    <article className="flex flex-col gap-7">
+    <article className="@container flex min-w-0 flex-col gap-7 wrap-anywhere">
       <header className="flex flex-col gap-5 sm:flex-row sm:items-center">
         <Avatar name={d.name} photo={c.photo} url={portrait} className="size-28 shrink-0 text-3xl" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -75,13 +75,13 @@ export function CharacterSheet({ character: c, actions, headingLevel = 1, items,
       <span className="double-rule" />
 
       <Section title={t('Caractéristiques')}>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
+        <div className="grid grid-cols-3 gap-2 @2xl:grid-cols-9">
           {CHARACTERISTICS.map((k) => (
             <Value key={k} label={t(CHARACTERISTIC_INFO[k].short)} value={d.characteristics?.[k] ?? '—'} />
           ))}
           <Value label={t('Chance')} value={d.luck ?? '—'} />
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        <div className="grid grid-cols-3 gap-2 @lg:grid-cols-6">
           <Value label={t('PV')} value={d.hp ?? '—'} />
           <Value label="SAN" value={d.san ?? '—'} note={progress.san !== undefined && progress.san !== d.san ? t('actuelle {n}', { n: progress.san }) : undefined} />
           <Value label={t('PM')} value={d.mp ?? '—'} />
@@ -91,7 +91,7 @@ export function CharacterSheet({ character: c, actions, headingLevel = 1, items,
         </div>
       </Section>
 
-      <div className="grid gap-7 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <div className="grid gap-7 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <Section title={t('Compétences')}>
           {skills.length ? (
             <ul className="grid gap-x-6 sm:grid-cols-2">
