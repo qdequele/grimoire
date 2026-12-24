@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sanitizeSvg } from '../../../supabase/functions/_shared/svg-safe'
-import { emptyMap, footprint, mapProblems, MAP_KINDS, MAP_LIMITS, parseMapDoc, playersMap, type MapDoc } from './model.ts'
+import { emptyMap, footprint, mapProblems, MAP_KINDS, MAP_LIMITS, parseMapDoc, playersMap, refineGrid, type MapDoc } from './model.ts'
 import { randomMap } from './random.ts'
 import { renderMap } from './render.ts'
 import { STAMP_LIST, STAMPS } from './stamps.ts'
@@ -45,6 +45,15 @@ describe('parseMapDoc', () => {
     expect(parseMapDoc(JSON.parse(JSON.stringify(m)))).toEqual({ doc: m, problems: [] })
   })
 
+  it('keeps quarter-square positions and sizes through saving, including at the edges', () => {
+    const doc = emptyMap('outdoor', 8, 8)
+    doc.items.push({ t: 'tree', x: 7.25, y: 2.75, s: 0.75 })
+    doc.labels.push({ text: 'Oak', x: 7.75, y: 3.25 })
+    expect(parseMapDoc(JSON.parse(JSON.stringify(doc))).doc).toEqual(doc)
+    doc.items[0].x = 8
+    expect(parseMapDoc(doc).doc.items[0].x).toBe(7.25)
+  })
+
   it('fixes sizes, ground, items and labels, and says so', () => {
     const { doc, problems } = parseMapDoc({
       kind: 'castle',
@@ -62,7 +71,7 @@ describe('parseMapDoc', () => {
     expect(doc.ground.every((r) => r.length === doc.cols)).toBe(true)
     expect(doc.ground[0].slice(0, 4)).toBe('##.#')
     expect(doc.items).toEqual([{ t: 'bed', x: doc.cols - 8, y: 0, r: 1, s: 4 }])
-    expect(doc.labels).toEqual([{ text: 'Salonscript', x: 2.5, y: 1.5, secret: true }])
+    expect(doc.labels).toEqual([{ text: 'Salonscript', x: 2.25, y: 1.75, secret: true }])
     expect(doc.secret?.[0][0]).toBe('x')
     expect(problems.length).toBeGreaterThanOrEqual(3)
   })
@@ -80,6 +89,44 @@ describe('parseMapDoc', () => {
       expect(STAMPS[t], t).toBeUndefined()
       expect(footprint({ t }), t).toEqual([1, 1])
     }
+  })
+})
+
+describe('terrain resolution', () => {
+  it('keeps scale, door symbols and secrets when refining a saved map', () => {
+    const doc = emptyMap('building', 6, 6)
+    doc.ground[1] = '##d#w#'
+    doc.secret = ['......', '......', '..x...', '......', '......', '......']
+    doc.items.push({ t: 'chair', x: 2, y: 2 })
+    doc.labels.push({ text: 'Cache', x: 2.25, y: 2.75 })
+    const fine = refineGrid(refineGrid(doc, 2), 4)
+    expect(fine.ground[4]).toBe('########dddd####wwww####')
+    expect(refineGrid(fine, 2)).toBe(fine)
+    expect(parseMapDoc(JSON.parse(JSON.stringify(fine)))).toEqual({ doc: fine, problems: [] })
+    expect(playersMap(fine)).toMatchObject({ resolution: 4, items: [], labels: [] })
+    expect(renderMap(fine).match(/A30 30/g)).toHaveLength(1)
+    expect(renderMap(fine)).toContain('viewBox="0 0 328 360"')
+    expect(renderMap(fine, { audience: 'players' })).not.toContain('Cache')
+  })
+
+  for (const kind of MAP_KINDS) {
+    it(`renders a refined ${kind} within the export limits`, () => {
+      const doc = refineGrid(randomMap(kind, 3), 4)
+      expect(mapProblems(doc)).toEqual([])
+      expect(() => sanitizeSvg(renderMap(doc))).not.toThrow()
+    })
+  }
+})
+
+describe('shorelines', () => {
+  it('closes the outer bank, island and diagonally touching pond separately', () => {
+    const doc = emptyMap('outdoor', 6, 6)
+    doc.ground = ['~~~   ', '~ ~   ', '~~~   ', '   ~~ ', '   ~~ ', '      ']
+    const svg = renderMap(doc)
+    const banks = svg.match(/id="banks" d="([^"]+)"/)?.[1]
+    expect(banks?.match(/Z/g)).toHaveLength(3)
+    expect(banks?.match(/Q/g)).toHaveLength(24)
+    expect(() => sanitizeSvg(svg)).not.toThrow()
   })
 })
 

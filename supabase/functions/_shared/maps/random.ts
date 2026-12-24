@@ -284,7 +284,7 @@ function building(seed: number, lang: Lang): MapDoc {
     const [lx, ly] = labelSpot(cv, r)
     labels.push({ text: ROOMS[lang][type], x: lx, y: ly })
   })
-  for (let n = 0; n < 6; n++) place(cv, items, { t: rand.pick(['tree', 'bush', 'tree']), x: rand.int(0, cols - 1), y: rand.int(by + H, rows - 1) }, (c) => c === '"')
+  for (let n = 0; n < 16; n++) place(cv, items, { s: rand.pick([1.5, 2]), t: rand.pick(['tree', 'bush', 'tree']), x: rand.int(0, cols - 1), y: rand.int(by + H, rows - 1) }, (c) => c === '"')
 
   return { ...emptyMap('building', cols, rows, rand.pick(HOUSES[lang])), ground: cv.rows_(), items, labels }
 }
@@ -413,8 +413,8 @@ function underground(seed: number, lang: Lang): MapDoc {
 
 const VILLAGES = { fr: ['Saint-Firmin-des-Bois', 'Vauclère', 'Les Hauts-Prés', 'Morsange', 'Sainte-Ombre'], en: ['Ashby Fen', 'Holloway Cross', 'Little Wendham', 'Marlow Ford', 'Saint Brannoc'] }
 const PLACES = {
-  fr: { church: 'Église', square: 'Place', river: 'La rivière', inn: 'Auberge', mill: 'Moulin', farm: 'Ferme', cemetery: 'Cimetière', woods: 'Les bois' },
-  en: { church: 'Church', square: 'Square', river: 'The river', inn: 'Inn', mill: 'Mill', farm: 'Farm', cemetery: 'Churchyard', woods: 'The woods' },
+  fr: { stones: 'Les menhirs', church: 'Église', square: 'Place', river: 'La rivière', inn: 'Auberge', mill: 'Moulin', farm: 'Ferme', cemetery: 'Cimetière', woods: 'Les bois' },
+  en: { stones: 'Standing stones', church: 'Church', square: 'Square', river: 'The river', inn: 'Inn', mill: 'Mill', farm: 'Farm', cemetery: 'Churchyard', woods: 'The woods' },
 }
 
 function outdoor(seed: number, lang: Lang): MapDoc {
@@ -435,7 +435,9 @@ function outdoor(seed: number, lang: Lang): MapDoc {
   // The main road across, a lane down; the square where they meet.
   const ry = rand.int(10, rows - 11)
   const lx = riverLeft ? rand.int(Math.floor(cols / 2), cols - 10) : rand.int(9, Math.floor(cols / 2))
-  for (let x = 0; x < cols; x++) if (cv.get(x, ry) !== '~') cv.rect(x, ry, 1, 2, '=')
+  // Keep the banks parallel across the full width of the crossing.
+  cv.rect(0, ry, cols, 2, '=')
+  cv.rect(riverAt[ry], ry, 3, 2, '~')
   for (let y = 0; y < rows; y++) if (cv.get(lx, y) === '"') cv.set(lx, y, ':')
   cv.rect(lx - 2, ry - 2, 6, 6, '+')
   const items: MapItem[] = []
@@ -465,13 +467,33 @@ function outdoor(seed: number, lang: Lang): MapDoc {
   }
   if (put('barn', riverLeft ? cols - 5 : 1, rows - 4)) labels.push({ text: words.farm, x: riverLeft ? cols - 3.5 : 2.5, y: rows - 4.5 })
   put('haystack', riverLeft ? cols - 6 : 5, rows - 3)
+  const field = riverLeft ? cols - 10 : 6
+  for (const x of [field, field + 2]) {
+    put('crops', x, rows - 5)
+    put('crops', x, rows - 3)
+  }
+  const mill = Math.floor((riverAt[rows - 4] + lx) / 2)
+  if (put('windmill', mill, rows - 5)) labels.push({ text: words.mill, x: mill + 1, y: rows - 5.5 })
+
+  // A clearing across the village from the farm.
+  const clearing = Math.floor((riverAt[2] + lx) / 2)
+  if (put('stone-circle', clearing, 2)) labels.push({ text: words.stones, x: clearing + 1.5, y: 5.5 })
   // Woods in the far corner.
   const wx = riverLeft ? cols - 10 : 1
-  for (let n = 0; n < 26; n++) put(rand.chance(0.6) ? 'conifer' : 'tree', wx + rand.int(0, 8), rand.int(0, 6), rand.chance(0.3) ? { s: 1.5 } : {})
   labels.push({ text: words.woods, x: wx + 4.5, y: 3 })
+  // Plant larger canopies first, then fill the gaps with smaller trees.
+  for (const l of labels) for (let x = Math.floor(l.x - 2); x < l.x + 2; x++) cv.reserve(x, Math.floor(l.y))
+  for (const [x, y, radius] of [[wx + 4, 3, 5], [riverLeft ? 1 : cols - 2, 3, 5], [riverLeft ? 2 : cols - 3, rows - 4, 6], [clearing, 1, 3]]) {
+    for (let n = 0; n < 68; n++) {
+      const dx = rand.int(-radius, radius)
+      const dy = rand.int(-radius, radius)
+      if (dx * dx + dy * dy > radius * radius) continue
+      put(rand.chance(0.45) ? 'conifer' : 'tree', x + dx, y + dy, n < 28 ? { s: n < 16 ? 2 : 1.5 } : {})
+    }
+  }
   for (let n = 0; n < 14; n++) put(rand.pick(['tree', 'bush', 'bush', 'rocks']), rand.int(0, cols - 1), rand.int(0, rows - 1))
   labels.push({ text: words.river, x: riverAt[Math.floor(rows / 4)] + 1.5, y: Math.floor(rows / 4) })
-  for (let n = 0; n < 3; n++) put('boat', riverAt[rows - 5] + 1, rows - 5)
+  place(cv, items, { t: 'boat', x: riverAt[rows - 5] + 1, y: rows - 5 }, (c) => c === '~')
 
   // Lamps on the square.
   place(cv, items, { t: 'lamppost', x: lx - 2, y: ry - 2 }, (c) => c === '+')

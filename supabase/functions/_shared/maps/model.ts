@@ -41,7 +41,7 @@ export const CELL_METRES: Record<MapKind, number> = { building: 1.5, underground
 export interface MapItem {
   /** Stamp id. */
   t: StampId
-  /** Top-left cell of its footprint (after rotation); steps of 0.5. */
+  /** Top-left cell of its footprint (after rotation); steps of 0.25. */
   x: number
   y: number
   /** Quarter turns clockwise. */
@@ -53,7 +53,7 @@ export interface MapItem {
 
 export interface MapLabel {
   text: string
-  /** Centre of the text, in cells; steps of 0.5. */
+  /** Centre of the text, in cells; steps of 0.25. */
   x: number
   y: number
   secret?: boolean
@@ -65,10 +65,12 @@ export interface MapDoc {
   title: string
   cols: number
   rows: number
+  /** Ground and secret rows use this many tiles per logical square on each axis. */
+  resolution?: 2 | 4
   ground: string[]
   items: MapItem[]
   labels: MapLabel[]
-  /** Rows of `cols` characters: `x` marks a cell the players don't know about. */
+  /** Same dimensions as ground: `x` marks a cell the players don't know about. */
   secret?: string[]
 }
 
@@ -77,7 +79,10 @@ export const hasMarkup = (s: string): boolean => /[<>&"]/.test(s)
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
-const half = (n: number) => Math.round(n * 2) / 2
+/** Snap positions and sizes without changing the map's terrain or physical scale. */
+export function snapToGrid(value: number, step = 0.25) {
+  return Math.round(value / step) * step
+}
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
 const text = (v: unknown, max: number) =>
   String(typeof v === 'string' ? v : '')
@@ -91,9 +96,25 @@ export function emptyMap(kind: MapKind, cols = 24, rows = 18, title = ''): MapDo
   return { v: 1, kind, title, cols, rows, ground: Array.from({ length: rows }, () => ' '.repeat(cols)), items: [], labels: [] }
 }
 
+/** Refine only when editing, never when switching tools or viewing a saved map. */
+export function refineGrid(doc: MapDoc, divisions: number): MapDoc {
+  const current = doc.resolution ?? 1
+  if (divisions <= current || (divisions !== 2 && divisions !== 4)) return doc
+  const factor = divisions / current
+  const expand = (rows: string[]) => rows.flatMap(row =>
+    Array<string>(factor).fill([...row].map(c => c.repeat(factor)).join('')))
+  return { ...doc, resolution: divisions, ground: expand(doc.ground), ...(doc.secret && { secret: expand(doc.secret) }) }
+}
+
+/** Terrain algorithms operate in tile coordinates. Objects, labels and paper stay in logical squares. */
+export function terrainGrid(doc: MapDoc) {
+  const n = doc.resolution ?? 1
+  return { cols: doc.cols * n, rows: doc.rows * n, ground: doc.ground }
+}
+
 /** The ground character at a cell (outside the map: nothing). */
-export const groundAt = (doc: Pick<MapDoc, 'ground' | 'cols' | 'rows'>, x: number, y: number): string =>
-  x < 0 || y < 0 || x >= doc.cols || y >= doc.rows ? ' ' : (doc.ground[y]?.[x] ?? ' ')
+export const groundAt = (doc: Pick<MapDoc, 'ground'>, x: number, y: number): string =>
+  doc.ground[y]?.[x] ?? ' '
 
 /** Size of an item's footprint in cells, rotation and scale applied. */
 export function footprint(item: Pick<MapItem, 't' | 'r' | 's'>): [number, number] {
@@ -115,16 +136,17 @@ export function parseMapDoc(input: unknown): { doc: MapDoc; problems: string[] }
   if (src.kind !== undefined && kind !== src.kind) problems.push(`unknown kind "${String(src.kind)}": building`)
 
   const rawGround = Array.isArray(src.ground) ? src.ground.map((r) => (typeof r === 'string' ? r : '')) : []
+  const n = src.resolution === 4 || src.resolution === 2 ? src.resolution : 1
   const widest = rawGround.reduce((m, r) => Math.max(m, r.length), 0)
-  const cols = clamp(Math.round(num(src.cols) ?? (widest || 24)), MAP_LIMITS.minCols, MAP_LIMITS.maxCols)
-  const rows = clamp(Math.round(num(src.rows) ?? (rawGround.length || 18)), MAP_LIMITS.minRows, MAP_LIMITS.maxRows)
-  if (rawGround.length > rows || widest > cols) problems.push(`ground larger than ${cols}×${rows}: cut`)
+  const cols = clamp(Math.round(num(src.cols) ?? (widest / n || 24)), MAP_LIMITS.minCols, MAP_LIMITS.maxCols)
+  const rows = clamp(Math.round(num(src.rows) ?? (rawGround.length / n || 18)), MAP_LIMITS.minRows, MAP_LIMITS.maxRows)
+  if (rawGround.length > rows * n || widest > cols * n) problems.push(`ground larger than ${cols}×${rows}: cut`)
 
   let unknown = 0
-  const ground = Array.from({ length: rows }, (_, y) => {
+  const ground = Array.from({ length: rows * n }, (_, y) => {
     const row = rawGround[y] ?? ''
     let out = ''
-    for (let x = 0; x < cols; x++) {
+    for (let x = 0; x < cols * n; x++) {
       const c = row[x] ?? ' '
       if ((GROUND as readonly string[]).includes(c)) out += c
       else {
@@ -157,11 +179,11 @@ export function parseMapDoc(input: unknown): { doc: MapDoc; problems: string[] }
     const s = num(it.s)
     const item: MapItem = { t: it.t as StampId, x: 0, y: 0 }
     if (r !== null && Math.round(r) % 4) item.r = (((Math.round(r) % 4) + 4) % 4) as 1 | 2 | 3
-    if (s !== null && s !== 1) item.s = clamp(half(s), 0.5, MAP_LIMITS.maxScale)
+    if (s !== null && s !== 1) item.s = clamp(snapToGrid(s), 0.5, MAP_LIMITS.maxScale)
     if (it.secret === true) item.secret = true
     const [w, h] = footprint(item)
-    item.x = clamp(half(x), 0, Math.max(0, cols - w))
-    item.y = clamp(half(y), 0, Math.max(0, rows - h))
+    item.x = clamp(snapToGrid(x), 0, Math.max(0, cols - w))
+    item.y = clamp(snapToGrid(y), 0, Math.max(0, rows - h))
     items.push(item)
   }
   if (dropped) problems.push(`${dropped} item(s) dropped (unknown stamp, no position or too many)`)
@@ -173,15 +195,16 @@ export function parseMapDoc(input: unknown): { doc: MapDoc; problems: string[] }
     const x = num(l.x)
     const y = num(l.y)
     if (!t || x === null || y === null) continue
-    labels.push({ text: t, x: clamp(half(x), 0, cols), y: clamp(half(y), 0, rows), ...(l.secret === true ? { secret: true } : {}) })
+    labels.push({ text: t, x: clamp(snapToGrid(x), 0, cols), y: clamp(snapToGrid(y), 0, rows), ...(l.secret === true ? { secret: true } : {}) })
   }
 
   const doc: MapDoc = { v: 1, kind, title: text(src.title, MAP_LIMITS.title), cols, rows, ground, items, labels }
+  if (n !== 1) doc.resolution = n
   if (Array.isArray(src.secret) && src.secret.some((r) => typeof r === 'string' && r.includes('x'))) {
-    doc.secret = Array.from({ length: rows }, (_, y) => {
+    doc.secret = Array.from({ length: rows * n }, (_, y) => {
       const row = typeof src.secret === 'object' && Array.isArray(src.secret) && typeof src.secret[y] === 'string' ? (src.secret[y] as string) : ''
       let out = ''
-      for (let x = 0; x < cols; x++) out += row[x] === 'x' ? 'x' : '.'
+      for (let x = 0; x < cols * n; x++) out += row[x] === 'x' ? 'x' : '.'
       return out
     })
   }
@@ -196,13 +219,14 @@ export const isSecretCell = (doc: MapDoc, x: number, y: number) => doc.secret?.[
  * become walls, secret items and labels go, and items standing on secret cells go too.
  */
 export function playersMap(doc: MapDoc): MapDoc {
+  const n = doc.resolution ?? 1
   const hidden = (x: number, y: number) => isSecretCell(doc, x, y)
   const ground = doc.ground.map((row, y) =>
     [...row].map((c, x) => (hidden(x, y) ? ' ' : c === 's' ? '#' : c)).join(''),
   )
   const coversSecret = (it: MapItem) => {
     const [w, h] = footprint(it)
-    return hidden(Math.floor(it.x + w / 2), Math.floor(it.y + h / 2))
+    return hidden(Math.floor((it.x + w / 2) * n), Math.floor((it.y + h / 2) * n))
   }
   return {
     v: 1,
@@ -210,9 +234,10 @@ export function playersMap(doc: MapDoc): MapDoc {
     title: doc.title,
     cols: doc.cols,
     rows: doc.rows,
+    ...(doc.resolution && { resolution: doc.resolution }),
     ground,
     items: doc.items.filter((it) => !it.secret && !coversSecret(it)),
-    labels: doc.labels.filter((l) => !l.secret && !hidden(Math.floor(l.x), Math.floor(l.y))),
+    labels: doc.labels.filter((l) => !l.secret && !hidden(Math.floor(l.x * n), Math.floor(l.y * n))),
   }
 }
 
@@ -225,10 +250,11 @@ const open = (c: string, kind: MapKind) => c !== '#' && c !== 'w' && c !== '~' &
  */
 export function mapProblems(doc: MapDoc): string[] {
   const out: string[] = []
-  const at = (x: number, y: number) => groundAt(doc, x, y)
+  const grid = terrainGrid(doc)
+  const at = (x: number, y: number) => groundAt(grid, x, y)
   let badOpenings = 0
-  for (let y = 0; y < doc.rows; y++) {
-    for (let x = 0; x < doc.cols; x++) {
+  for (let y = 0; y < grid.rows; y++) {
+    for (let x = 0; x < grid.cols; x++) {
       const c = at(x, y)
       if (c !== 'd' && c !== 's' && c !== 'w') continue
       const across = WALLISH.has(at(x - 1, y)) && WALLISH.has(at(x + 1, y))
@@ -241,22 +267,22 @@ export function mapProblems(doc: MapDoc): string[] {
   if (doc.kind !== 'outdoor') {
     // Flood fill the walkable cells inside the map (a building's outside counts as walkable: it is
     // how you reach the doors).
-    const seen = new Uint8Array(doc.cols * doc.rows)
+    const seen = new Uint8Array(grid.cols * grid.rows)
     const regions: number[] = []
-    for (let y0 = 0; y0 < doc.rows; y0++) {
-      for (let x0 = 0; x0 < doc.cols; x0++) {
-        if (seen[y0 * doc.cols + x0] || !open(at(x0, y0), doc.kind)) continue
+    for (let y0 = 0; y0 < grid.rows; y0++) {
+      for (let x0 = 0; x0 < grid.cols; x0++) {
+        if (seen[y0 * grid.cols + x0] || !open(at(x0, y0), doc.kind)) continue
         let size = 0
         const stack = [[x0, y0]]
-        seen[y0 * doc.cols + x0] = 1
+        seen[y0 * grid.cols + x0] = 1
         while (stack.length) {
           const [x, y] = stack.pop()!
           size++
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const nx = x + dx
             const ny = y + dy
-            if (nx < 0 || ny < 0 || nx >= doc.cols || ny >= doc.rows || seen[ny * doc.cols + nx] || !open(at(nx, ny), doc.kind)) continue
-            seen[ny * doc.cols + nx] = 1
+            if (nx < 0 || ny < 0 || nx >= grid.cols || ny >= grid.rows || seen[ny * grid.cols + nx] || !open(at(nx, ny), doc.kind)) continue
+            seen[ny * grid.cols + nx] = 1
             stack.push([nx, ny])
           }
         }

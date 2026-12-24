@@ -1,5 +1,5 @@
 import { Download, Eye, EyeOff, FileJson, Image as ImageIcon, MousePointer2, Printer, Redo2, RotateCw, Shuffle, Square, Trash2, Type, Undo2, Upload, Eraser, Lock, Minus, Plus } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -7,11 +7,12 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useT } from '@/i18n/t'
 import { cn } from '@/lib/utils'
 import type { Lang } from '@/settings/lang'
-import { emptyMap, footprint, MAP_KINDS, MAP_LIMITS, parseMapDoc, type MapDoc, type MapItem, type MapKind } from '../kit/model.ts'
+import { emptyMap, footprint, MAP_KINDS, MAP_LIMITS, parseMapDoc, snapToGrid, type MapDoc, type MapItem, type MapKind } from '../kit/model.ts'
 import { randomMap } from '../kit/random.ts'
 import { CELL, mapLayout, renderMap, type Audience } from '../kit/render.ts'
 import { STAMPS, stampsFor, type Stamp } from '../kit/stamps.ts'
 import { downloadBlob, fileSlug, svgToPng } from './exportMap'
+import { drawArea, paintTile } from './grid'
 import { BRUSHES, MAP_KIND_LABEL } from './labels'
 import { settledSize, sizeWithin } from './size'
 
@@ -31,7 +32,9 @@ type Selection = { k: 'item'; i: number } | { k: 'label'; i: number } | null
 
 const stampPreview = (st: Stamp) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${st.size[0] * 100} ${st.size[1] * 100}" width="100%" height="100%" color="#3a2a1a" overflow="visible">${st.body}</svg>`
 
-const half = (n: number) => Math.round(n * 2) / 2
+const arrows: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+}
 
 /** The draft kept from a previous visit (none while prerendering: no localStorage in Node). */
 function savedDraft(key: string): MapDoc | null {
@@ -45,7 +48,7 @@ function savedDraft(key: string): MapDoc | null {
 
 /** Resizes a map, keeping what still fits. */
 function resized(doc: MapDoc, cols: number, rows: number): MapDoc {
-  return parseMapDoc({ ...doc, cols, rows, ground: doc.ground.map((r) => r.padEnd(cols, ' ')), secret: doc.secret }).doc
+  return parseMapDoc({ ...doc, cols, rows, ground: doc.ground }).doc
 }
 
 /**
@@ -89,33 +92,6 @@ function SizeField({ label, value, min, max, onResize }: { label: string; value:
       />
     </label>
   )
-}
-
-function setCell(doc: MapDoc, x: number, y: number, c: string, field: 'ground' | 'secret' = 'ground'): MapDoc {
-  if (x < 0 || y < 0 || x >= doc.cols || y >= doc.rows) return doc
-  const rows = field === 'ground' ? doc.ground : (doc.secret ?? Array.from({ length: doc.rows }, () => '.'.repeat(doc.cols)))
-  if (rows[y][x] === c) return doc
-  const next = rows.slice()
-  next[y] = rows[y].slice(0, x) + c + rows[y].slice(x + 1)
-  if (field === 'ground') return { ...doc, ground: next }
-  return next.some((r) => r.includes('x')) ? { ...doc, secret: next } : { ...doc, secret: undefined }
-}
-
-/** Walls around a rectangle and floor inside (underground: just floor). */
-function drawRoom(doc: MapDoc, x0: number, y0: number, x1: number, y1: number): MapDoc {
-  const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)]
-  const [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)]
-  let next = doc
-  for (let y = ay; y <= by; y++) {
-    for (let x = ax; x <= bx; x++) {
-      const edge = x === ax || x === bx || y === ay || y === by
-      const here = next.ground[y]?.[x]
-      if (doc.kind !== 'underground' && edge) {
-        if (here !== 'd' && here !== 's' && here !== 'w') next = setCell(next, x, y, '#')
-      } else next = setCell(next, x, y, '.')
-    }
-  }
-  return next
 }
 
 function hitItem(doc: MapDoc, fx: number, fy: number): number {
@@ -164,6 +140,11 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
   const [hist, setHist] = useState<{ doc: MapDoc; past: MapDoc[]; future: MapDoc[] }>(() => ({ doc: savedDraft(storageKey) ?? randomMap('building', 7, lang), past: [], future: [] }))
   const { doc, past, future } = hist
   const [tool, setTool] = useState<Tool>({ k: 'room' })
+  const [step, setStep] = useState(0.25)
+  const divisions = 1 / step
+  const tile = CELL * step
+  const guideId = useId()
+  const snap = (value: number) => snapToGrid(value, step)
   const [rot, setRot] = useState<0 | 1 | 2 | 3>(0)
   const [labelText, setLabelText] = useState('')
   const [view, setView] = useState<Audience>('keeper')
@@ -229,28 +210,42 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
     return { fx, fy, x: Math.floor(fx), y: Math.floor(fy) }
   }
 
+  const brushCell = (p: { fx: number; fy: number }) => {
+    const density = tool.k === 'erase' ? 4 : divisions
+    return { x: Math.floor(p.fx * density), y: Math.floor(p.fy * density) }
+  }
+
   const paint = (d: MapDoc, x: number, y: number): MapDoc => {
-    if (tool.k === 'ground') return setCell(d, x, y, tool.c)
+    if (tool.k === 'ground') return paintTile(d, x, y, divisions, tool.c)
     if (tool.k === 'erase') {
-      const items = d.items.filter((it) => {
-        const [w, h] = footprint(it)
-        return !(x + 0.5 >= it.x && x + 0.5 < it.x + w && y + 0.5 >= it.y && y + 0.5 < it.y + h)
-      })
-      const labels = d.labels.filter((l) => !(Math.floor(l.x) === x && Math.floor(l.y) === y) && !(Math.abs(l.x - (x + 0.5)) < 1 && Math.abs(l.y - (y + 0.5)) < 0.6))
-      return items.length !== d.items.length || labels.length !== d.labels.length ? { ...d, items, labels } : d
+      // Use the centre of a fine grid square, so small stamps between cell centres can be erased.
+      const fx = (x + 0.5) / 4
+      const fy = (y + 0.5) / 4
+      const label = hitLabel(d, fx, fy)
+      if (label >= 0) return { ...d, labels: d.labels.filter((_, i) => i !== label) }
+      const item = hitItem(d, fx, fy)
+      if (item >= 0) return { ...d, items: d.items.filter((_, i) => i !== item) }
     }
     return d
   }
 
+  const placement = (fx: number, fy: number, w: number, h: number) => ({
+    x: Math.max(0, Math.min(doc.cols - w, snap(fx - w / 2))),
+    y: Math.max(0, Math.min(doc.rows - h, snap(fy - h / 2))),
+  })
+
   const onDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     const p = point(e)
-    if (!p) return
+    if (!p || p.x < 0 || p.y < 0 || p.x >= doc.cols || p.y >= doc.rows) return
+    e.currentTarget.focus({ preventScroll: true })
     e.currentTarget.setPointerCapture(e.pointerId)
     gesture.current = { before: doc }
     if (tool.k === 'room' || tool.k === 'secret') {
       // A rectangle: a room, or squares the players don't know (on or off, from the first square).
-      if (tool.k === 'secret') gesture.current.secretOn = doc.secret?.[p.y]?.[p.x] !== 'x'
-      gesture.current.room = { x0: p.x, y0: p.y, x1: p.x, y1: p.y }
+      const { x, y } = brushCell(p)
+      const n = doc.resolution ?? 1
+      if (tool.k === 'secret') gesture.current.secretOn = doc.secret?.[Math.floor(p.fy * n)]?.[Math.floor(p.fx * n)] !== 'x'
+      gesture.current.room = { x0: x, y0: y, x1: x, y1: y }
       setDrag(gesture.current.room)
       return
     }
@@ -259,8 +254,7 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
       if (!st || doc.items.length >= MAP_LIMITS.items) return
       const item: MapItem = { t: tool.t, x: 0, y: 0, ...(rot ? { r: rot } : {}) }
       const [w, h] = footprint(item)
-      item.x = Math.max(0, Math.min(doc.cols - w, Math.round(p.fx - w / 2)))
-      item.y = Math.max(0, Math.min(doc.rows - h, Math.round(p.fy - h / 2)))
+      Object.assign(item, placement(p.fx, p.fy, w, h))
       const next = { ...doc, items: [...doc.items, item] }
       setDoc(next)
       setSel({ k: 'item', i: next.items.length - 1 })
@@ -273,7 +267,7 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
         return
       }
       if (doc.labels.length >= MAP_LIMITS.labels) return
-      const next = { ...doc, labels: [...doc.labels, { text, x: half(p.fx), y: half(p.fy) }] }
+      const next = { ...doc, labels: [...doc.labels, { text, x: snap(p.fx), y: snap(p.fy) }] }
       setDoc(next)
       setSel({ k: 'label', i: next.labels.length - 1 })
       return
@@ -292,8 +286,9 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
       } else setSel(null)
       return
     }
-    gesture.current.last = { x: p.x, y: p.y }
-    setDoc((d) => paint(d, p.x, p.y))
+    const cell = brushCell(p)
+    gesture.current.last = cell
+    setDoc((d) => paint(d, cell.x, cell.y))
   }
 
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -303,7 +298,8 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
     const g = gesture.current
     if (!g) return
     if (g.room) {
-      g.room = { ...g.room, x1: Math.max(0, Math.min(doc.cols - 1, p.x)), y1: Math.max(0, Math.min(doc.rows - 1, p.y)) }
+      const { x, y } = brushCell(p)
+      g.room = { ...g.room, x1: Math.max(0, Math.min(doc.cols * divisions - 1, x)), y1: Math.max(0, Math.min(doc.rows * divisions - 1, y)) }
       setDrag(g.room)
       return
     }
@@ -314,8 +310,8 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
           const it = d.items[sel.i]
           if (!it) return d
           const [w, h] = footprint(it)
-          const x = Math.max(0, Math.min(d.cols - w, half(p.fx + dx)))
-          const y = Math.max(0, Math.min(d.rows - h, half(p.fy + dy)))
+          const x = Math.max(0, Math.min(d.cols - w, snap(p.fx + dx)))
+          const y = Math.max(0, Math.min(d.rows - h, snap(p.fy + dy)))
           if (x === it.x && y === it.y) return d
           const items = d.items.slice()
           items[sel.i] = { ...it, x, y }
@@ -323,8 +319,8 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
         }
         const l = d.labels[sel.i]
         if (!l) return d
-        const x = Math.max(0, Math.min(d.cols, half(p.fx + dx)))
-        const y = Math.max(0, Math.min(d.rows, half(p.fy + dy)))
+        const x = Math.max(0, Math.min(d.cols, snap(p.fx + dx)))
+        const y = Math.max(0, Math.min(d.rows, snap(p.fy + dy)))
         if (x === l.x && y === l.y) return d
         const labels = d.labels.slice()
         labels[sel.i] = { ...l, x, y }
@@ -333,11 +329,12 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
       return
     }
     if ((tool.k === 'ground' || tool.k === 'erase') && g.last) {
+      const to = brushCell(p)
       const from = g.last
-      if (from.x === p.x && from.y === p.y) return
-      const steps = Math.max(Math.abs(p.x - from.x), Math.abs(p.y - from.y))
-      const cells = Array.from({ length: steps }, (_, i) => ({ x: Math.round(from.x + ((p.x - from.x) * (i + 1)) / steps), y: Math.round(from.y + ((p.y - from.y) * (i + 1)) / steps) }))
-      g.last = { x: p.x, y: p.y }
+      if (from.x === to.x && from.y === to.y) return
+      const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y))
+      const cells = Array.from({ length: steps }, (_, i) => ({ x: Math.round(from.x + ((to.x - from.x) * (i + 1)) / steps), y: Math.round(from.y + ((to.y - from.y) * (i + 1)) / steps) }))
+      g.last = { x: to.x, y: to.y }
       setDoc((d) => cells.reduce((acc, c) => paint(acc, c.x, c.y), d))
     }
   }
@@ -349,14 +346,8 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
     if (g.room) {
       const { x0, y0, x1, y1 } = g.room
       setDrag(null)
-      if (tool.k === 'secret') {
-        const mark = g.secretOn ? 'x' : '.'
-        setDoc((d) => {
-          let next = d
-          for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) next = setCell(next, x, y, mark, 'secret')
-          return next
-        })
-      } else setDoc((d) => drawRoom(d, x0, y0, x1, y1))
+      const mark = tool.k === 'secret' ? (g.secretOn ? 'x' : '.') : undefined
+      setDoc(d => drawArea(d, x0, y0, x1, y1, divisions, mark))
     }
     commit(g.before)
   }
@@ -394,6 +385,21 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
       labels[sel.i] = next
     }
     change({ ...doc, labels })
+  }
+
+  // Keep arrow keys local to the canvas so they can still scroll the page elsewhere.
+  const nudge = (key: string) => {
+    const selected = selItem ?? selLabel
+    if (!selected || !Object.hasOwn(arrows, key) || gesture.current) return false
+    const [dx, dy] = arrows[key]
+    const [w, h] = selItem ? footprint(selItem) : [0, 0]
+    const x = Math.max(0, Math.min(doc.cols - w, selected.x + dx * step))
+    const y = Math.max(0, Math.min(doc.rows - h, selected.y + dy * step))
+    if (selected.x !== x || selected.y !== y) {
+      if (selItem) editItem({ x, y })
+      else editLabel({ x, y })
+    }
+    return true
   }
 
   // Keyboard: undo/redo, rotate, delete, Escape.
@@ -448,7 +454,7 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
 
   const hint = (k: Tool['k']) =>
     ({
-      select: t('Clique sur un objet ou un texte pour le déplacer, le tourner ou le supprimer.'),
+      select: t('Déplace un objet ou un texte à la souris ou avec les flèches du clavier.'),
       room: doc.kind === 'underground' ? t('Fais glisser pour creuser une salle.') : t('Fais glisser pour tracer une pièce : les murs se placent tout seuls.'),
       ground: t('Clique ou fais glisser pour peindre le sol. Portes et fenêtres se posent dans un mur.'),
       stamp: t('Clique sur le plan pour poser l’objet. R le tourne.'),
@@ -468,12 +474,19 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
     if (tool.k === 'stamp' && STAMPS[tool.t]) {
       const item: MapItem = { t: tool.t, x: 0, y: 0, ...(rot ? { r: rot } : {}) }
       const [w, h] = footprint(item)
-      const x = Math.max(0, Math.min(doc.cols - w, Math.round(hover.fx - w / 2)))
-      const y = Math.max(0, Math.min(doc.rows - h, Math.round(hover.fy - h / 2)))
+      const { x, y } = placement(hover.fx, hover.fy, w, h)
       return <rect x={layout.ox + x * CELL} y={layout.oy + y * CELL} width={w * CELL} height={h * CELL} fill="#c9a24a" fillOpacity={0.18} stroke="#c9a24a" strokeWidth={2} strokeDasharray="6 4" />
     }
-    if (tool.k === 'ground' || tool.k === 'secret' || tool.k === 'erase' || tool.k === 'room') {
-      return <rect x={layout.ox + hover.x * CELL} y={layout.oy + hover.y * CELL} width={CELL} height={CELL} fill="none" stroke="#c9a24a" strokeWidth={2} />
+    if (tool.k === 'label') {
+      return <circle cx={layout.ox + snap(hover.fx) * CELL} cy={layout.oy + snap(hover.fy) * CELL} r={5} fill="#c9a24a" stroke="#30241e" />
+    }
+    if (tool.k === 'erase') {
+      const cell = brushCell(hover)
+      return <rect x={layout.ox + cell.x * CELL / 4} y={layout.oy + cell.y * CELL / 4} width={CELL / 4} height={CELL / 4} fill="none" stroke="#9a3020" strokeWidth={2} />
+    }
+    if (tool.k === 'ground' || tool.k === 'secret' || tool.k === 'room') {
+      const { x, y } = brushCell(hover)
+      return <rect x={layout.ox + x * tile} y={layout.oy + y * tile} width={tile} height={tile} fill="none" stroke="#c9a24a" strokeWidth={2} />
     }
     return null
   })()
@@ -584,6 +597,16 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             <Button variant="outline" size="sm" onClick={undo} disabled={!past.length} title={t('Annuler (Ctrl+Z)')}><Undo2 /> {t('Annuler')}</Button>
             <Button variant="outline" size="sm" onClick={redo} disabled={!future.length} title={t('Rétablir')}><Redo2 /> {t('Rétablir')}</Button>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground" role="group" aria-label={t('Pas de la grille')}>
+              {t('Grille')}
+              <div className="flex border border-border">
+                {([[1, '1', t('Case entière')], [0.5, '½', t('Demi-case')], [0.25, '¼', t('Quart de case')]] as const).map(([value, symbol, label]) => (
+                  <button key={value} type="button" aria-pressed={step === value} aria-label={label} title={label}
+                    className={cn('min-w-9 px-2 py-1 text-base hover:text-gold', step === value && 'bg-gold/15 text-gold')}
+                    onClick={() => setStep(value)}>{symbol}</button>
+                ))}
+              </div>
+            </div>
             <span className="flex-1" />
             <div className="flex border border-border" role="group" aria-label={t('Version')}>
               <button type="button" aria-pressed={view === 'keeper'} onClick={() => setView('keeper')} className={cn('flex items-center gap-1.5 px-3 py-1 text-sm', view === 'keeper' ? 'bg-gold/15 text-gold' : 'text-muted-foreground')}>
@@ -602,9 +625,9 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
                 <>
                   <span className="font-heading text-base">{STAMPS[selItem.t]?.label[lang]}</span>
                   <Button variant="ghost" size="xs" onClick={() => editItem({ r: (((selItem.r ?? 0) + 1) % 4) as 0 | 1 | 2 | 3 })}><RotateCw /> {t('Tourner')}</Button>
-                  <Button variant="ghost" size="xs" onClick={() => editItem({ s: Math.max(0.5, (selItem.s ?? 1) - 0.5) })} aria-label={t('Plus petit')}><Minus /></Button>
+                  <Button variant="ghost" size="xs" onClick={() => editItem({ s: Math.max(0.5, (selItem.s ?? 1) - 0.25) })} aria-label={t('Plus petit')}><Minus /></Button>
                   <span className="font-mono">×{selItem.s ?? 1}</span>
-                  <Button variant="ghost" size="xs" onClick={() => editItem({ s: Math.min(MAP_LIMITS.maxScale, (selItem.s ?? 1) + 0.5) })} aria-label={t('Plus grand')}><Plus /></Button>
+                  <Button variant="ghost" size="xs" onClick={() => editItem({ s: Math.min(MAP_LIMITS.maxScale, (selItem.s ?? 1) + 0.25) })} aria-label={t('Plus grand')}><Plus /></Button>
                   <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!selItem.secret} onChange={(e) => editItem({ secret: e.target.checked })} /> {t('Secret')}</label>
                   <Button variant="ghost" size="xs" onClick={() => editItem(null)}><Trash2 /> {t('Supprimer')}</Button>
                 </>
@@ -623,6 +646,10 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
             <div className="map-print" dangerouslySetInnerHTML={{ __html: svg }} data-testid="map-drawing" />
             <svg
               ref={overlay}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.altKey && nudge(e.key)) e.preventDefault()
+              }}
               viewBox={`0 0 ${layout.width} ${layout.height}`}
               className={cn('absolute inset-0 size-full touch-none print:hidden', tool.k === 'select' ? 'cursor-default' : 'cursor-crosshair')}
               onPointerDown={onDown}
@@ -634,12 +661,25 @@ export function MapEditor({ lang, storageKey, header }: MapEditorProps) {
               role="application"
               aria-label={t('Plan à dessiner')}
             >
+              {hover && view === 'keeper' && tool.k !== 'erase' && (
+                <g pointerEvents="none" aria-hidden="true">
+                  <defs>
+                    <pattern id={guideId} patternUnits="userSpaceOnUse" x={layout.ox - 3} y={layout.oy - 3} width={CELL * step} height={CELL * step}>
+                      <circle cx="3" cy="3" r="2" fill="#30241e" stroke="#fff4d6" strokeWidth="1" />
+                    </pattern>
+                  </defs>
+                  <rect x={layout.ox + Math.max(0, hover.x - 3) * CELL} y={layout.oy + Math.max(0, hover.y - 3) * CELL}
+                    width={(Math.min(doc.cols, hover.x + 4) - Math.max(0, hover.x - 3)) * CELL}
+                    height={(Math.min(doc.rows, hover.y + 4) - Math.max(0, hover.y - 3)) * CELL}
+                    fill={`url(#${guideId})`} opacity=".65" />
+                </g>
+              )}
               {drag && (
                 <rect
-                  x={layout.ox + Math.min(drag.x0, drag.x1) * CELL}
-                  y={layout.oy + Math.min(drag.y0, drag.y1) * CELL}
-                  width={(Math.abs(drag.x1 - drag.x0) + 1) * CELL}
-                  height={(Math.abs(drag.y1 - drag.y0) + 1) * CELL}
+                  x={layout.ox + Math.min(drag.x0, drag.x1) * tile}
+                  y={layout.oy + Math.min(drag.y0, drag.y1) * tile}
+                  width={(Math.abs(drag.x1 - drag.x0) + 1) * tile}
+                  height={(Math.abs(drag.y1 - drag.y0) + 1) * tile}
                   fill="#c9a24a"
                   fillOpacity={0.15}
                   stroke="#c9a24a"
