@@ -1,0 +1,3 @@
+# Install scripts pnpm may run. core-js (through posthog-js) only prints a funding message.
+allowBuilds:
+  core-js: false

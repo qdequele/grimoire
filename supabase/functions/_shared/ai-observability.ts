@@ -11,8 +11,9 @@
 //
 // Env (supabase/functions/.env locally, `supabase secrets set` in production):
 //   POSTHOG_PROJECT_TOKEN, POSTHOG_HOST  where the events go. Unset: no capture.
-//   POSTHOG_AI_PRIVACY_MODE              'true' leaves the prompts and the answers out of the events
-//                                        (tokens, model, latency, cost and errors are still sent).
+//   POSTHOG_AI_CAPTURE_CONTENT           'true' adds the prompts and the answers to the events. For local
+//                                        debugging only: the privacy policy says they are never sent
+//                                        (manuscripts, imported book pages, players' investigators).
 
 type Block = { type: string; text?: string; source?: unknown }
 type Content = string | Block[]
@@ -47,7 +48,7 @@ export type Generation = {
 
 const token = Deno.env.get('POSTHOG_PROJECT_TOKEN')
 const host = Deno.env.get('POSTHOG_HOST')?.replace(/\/+$/, '')
-const privacyMode = Deno.env.get('POSTHOG_AI_PRIVACY_MODE') === 'true'
+const privacyMode = Deno.env.get('POSTHOG_AI_CAPTURE_CONTENT') !== 'true'
 // Local stacks run on http://, hosted projects on https://.
 const production = (Deno.env.get('SUPABASE_URL') ?? '').startsWith('https://')
 if (!(token && host) && !production) {

@@ -16,8 +16,7 @@ interface AuthState {
 const AuthContext = createContext<AuthState>({ session: null, ready: false })
 
 /**
- * Tell PostHog who the keeper is: identified by the Supabase user id (stable), with e-mail and name
- * as person properties only. Called with every session the app learns of, but identifies only when
+ * Tell PostHog which account is signed in: the Supabase user id only, never the e-mail or the name. Called with every session the app learns of, but identifies only when
  * the account changes (not on token refreshes) and resets when the account is really gone.
  */
 function followPostHogIdentity(source: SessionSource, session: Session | null, error?: unknown): void {
@@ -28,12 +27,7 @@ function followPostHogIdentity(source: SessionSource, session: Session | null, e
     if (identified && posthog.get_distinct_id() === userId) return
     // Switching directly between accounts: start clean before identifying the new one.
     if (identified) posthog.reset()
-    const meta = session.user.user_metadata ?? {}
-    const name = meta.full_name ?? meta.name
-    posthog.identify(userId, {
-      ...(session.user.email ? { email: session.user.email } : {}),
-      ...(typeof name === 'string' && name ? { name } : {}),
-    })
+    posthog.identify(userId)
   } else if (identified && accountGone(source, error)) {
     posthog.reset()
   }

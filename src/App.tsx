@@ -10,7 +10,6 @@ import {
   type ClientOnErrorFunction,
 } from 'react-router'
 import posthog from 'posthog-js'
-import { log } from '@/lib/analytics'
 import { AppLayout, RequireAuth } from '@/AppLayout'
 import { AuthProvider } from '@/auth/auth'
 import { LoginPage } from '@/auth/LoginPage'
@@ -184,7 +183,6 @@ const onError: ClientOnErrorFunction = (error) => {
   if (isRouteErrorResponse(error)) return
   if (!posthog.__loaded) return
   posthog.captureException(error)
-  log('error', 'router error caught', { error_name: error instanceof Error ? error.name : typeof error })
 }
 
 export default function App() {

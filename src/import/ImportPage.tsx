@@ -14,7 +14,7 @@ import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { functionErrorMessage } from '@/lib/functions'
-import { log, track } from '@/lib/analytics'
+import { track } from '@/lib/analytics'
 import { supabase } from '@/lib/supabase'
 import { useLang } from '@/settings/lang'
 import { storyKeys } from '@/stories/api'
@@ -127,10 +127,9 @@ export function ImportPage() {
       }
       setPhase({ kind: 'done', storyId, validationErrors })
       track('story_imported_from_pages', { story_id: storyId, page_count: total, validation_error_count: validationErrors.length })
-      log(validationErrors.length ? 'warn' : 'info', 'story import from pages completed', { story_id: storyId, page_count: total, validation_error_count: validationErrors.length })
       setFiles([])
     } catch (e) {
-      log('error', 'story import from pages failed', { story_id: storyId, pages_done: done, page_count: total })
+      track('story_import_failed', { pages_done: done, page_count: total })
       // Pages not reached yet are still in storage: remove them, book pages are never kept.
       if (paths.length) await supabase.storage.from('import-pages').remove(paths)
       // Keep the client-generated id even if the very first response went missing.
