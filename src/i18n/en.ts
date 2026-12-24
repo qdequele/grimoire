@@ -21,7 +21,6 @@ export const EN: Record<string, string> = {
   'Générer avec l’IA': 'Generate with AI',
   'Importer une histoire': 'Import a story',
   'Prétirés': 'Pre-generated investigators',
-  'Clique sur un objet ou un texte pour le déplacer, le tourner ou le supprimer.': 'Click an object or a text to move, rotate or remove it.',
   'PNJ adverse': 'Opposing NPC',
   'Compétence adverse': 'Opposing skill',
   'La partie a changé ailleurs. Les sauvegardes sont suspendues.': 'The game changed elsewhere. Saving is paused.',
