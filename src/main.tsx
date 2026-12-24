@@ -2,7 +2,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
+import { isPrivatePage, startAnalytics } from './lib/analytics'
 import { preloadStory } from './tools/scenarios/stories'
+
+// Without a token (local development, tests) the app runs without PostHog.
+const posthogToken = (import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN as string | undefined)?.trim()
+if (posthogToken && !isPrivatePage(window.location.pathname)) {
+  startAnalytics(posthogToken, import.meta.env.VITE_PUBLIC_POSTHOG_HOST as string | undefined)
+}
 
 // A scenario page opened directly (prerendered HTML, a link from a search): its story first, so the
 // page renders whole at once instead of flashing a loading state over the static HTML. Only a head

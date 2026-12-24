@@ -6,7 +6,7 @@ export const PRIVACY: Bilingual = {
   fr: {
     title: 'Politique de confidentialité',
     intro: [
-      'Grimoire est le compagnon du gardien pour les jeux d’enquête et d’horreur sur table. Cette page dit quelles données Grimoire garde, pourquoi, qui les traite et combien de temps. Grimoire n’affiche aucune publicité, ne vend aucune donnée et n’utilise aucun outil de mesure d’audience ni cookie de suivi.',
+      'Grimoire est le compagnon du gardien pour les jeux d’enquête et d’horreur sur table. Cette page dit quelles données Grimoire garde, pourquoi, qui les traite et combien de temps. Grimoire n’affiche aucune publicité, ne vend aucune donnée et n’utilise aucun cookie de suivi. Une mesure d’utilisation limitée, décrite plus bas, sert à corriger et à améliorer l’application.',
       'Responsable du traitement : {publisher}. Contact : {contact}.',
     ],
     sections: [
@@ -21,6 +21,7 @@ export const PRIVACY: Bilingual = {
             '**Ce que le gardien envoie à un joueur** : les messages privés (et s’ils ont été lus) et les jets demandés, avec leur résultat. Le gardien peut retirer un message ou une demande.',
             '**Tes avis** envoyés depuis « Donner mon avis » : le message, son type, la page où tu étais, la langue, ton navigateur (user agent) et si tu acceptes qu’on te réponde par e-mail.',
             '**Compteurs d’utilisation** des fonctions d’IA (nombre d’appels par mois), pour appliquer les limites mensuelles.',
+            '**Mesure d’utilisation** : les pages ouvertes (sans les paramètres de l’adresse), quelques actions (compte créé, histoire importée, partie lancée…) avec des nombres et des identifiants techniques, les erreurs de l’application, le type d’appareil et de navigateur, et l’identifiant technique de ton compte. Ni ton nom, ni ton adresse e-mail, ni ce que tu écris, ni enregistrement de ton écran. Pour chaque appel aux fonctions d’IA : le modèle, la durée, le nombre de jetons et le type d’erreur, jamais le texte envoyé ou reçu. Rien n’est mesuré dans le navigateur des joueurs qui ouvrent un lien de table, ni sur l’écran d’ambiance.',
             '**Connexion à ChatGPT ou Claude** : le nom de l’application autorisée et la date de l’autorisation, et les plans, scènes et images que l’application envoie à Grimoire pour créer ou modifier une histoire, ainsi que les fiches d’investigateurs (et le prénom du joueur) qu’elle envoie pour créer ou modifier un investigateur.',
           ],
           'Grimoire ne demande ni ne garde aucune donnée de paiement, de santé, d’identité officielle ni de localisation.',
@@ -33,6 +34,7 @@ export const PRIVACY: Bilingual = {
             'Fournir le service que tu demandes : ton compte, ta bibliothèque, tes parties, le compagnon des joueurs, l’écran d’ambiance et les fonctions d’IA (exécution du contrat).',
             'Protéger le service : limites d’utilisation, prévention des abus, journaux techniques de sécurité (intérêt légitime).',
             'Améliorer Grimoire à partir de tes avis et, si tu l’acceptes, te répondre (intérêt légitime).',
+            'Comprendre quelles fonctions servent et repérer les pannes, avec la mesure d’utilisation (intérêt légitime). Tu peux t’y opposer en écrivant à {contact}.',
             'T’envoyer les e-mails nécessaires au compte : confirmation d’adresse, réinitialisation du mot de passe. Aucune lettre d’information, aucun e-mail commercial.',
           ],
         ],
@@ -53,6 +55,7 @@ export const PRIVACY: Bilingual = {
             '**Supabase** : base de données, authentification, stockage des fichiers, fonctions serveur.',
             '**Vercel** : hébergement du site (journaux techniques des requêtes, dont l’adresse IP).',
             '**Anthropic** : fonctions d’IA décrites ci-dessus.',
+            '**PostHog** : mesure d’utilisation et suivi des erreurs, sur des serveurs situés dans l’Union européenne.',
             '**Resend** : envoi des e-mails du compte.',
             '**Google** : connexion avec Google, seulement si tu la choisis.',
             '**Gravatar** (Automattic) : tant que tu n’as pas choisi de photo, ton navigateur lui demande ton image de profil à partir d’une empreinte (hachage SHA-256) de ton adresse e-mail, jamais l’adresse elle-même ; Gravatar voit aussi ton adresse IP.',
@@ -79,7 +82,7 @@ export const PRIVACY: Bilingual = {
         blocks: [
           'Le téléphone d’un joueur retient l’investigateur choisi sur un lien de table. Sur un appareil partagé, efface les données du site après la partie.',
           'Une copie de secours de l’atelier, si tu la demandes, est lisible dans cet onglet pendant huit heures au maximum.',
-          'Grimoire garde dans ton navigateur ta session de connexion, ton thème, ta langue, une copie de secours des parties en cours, l’avancement du créateur d’histoires et le plan en cours de dessin. Ce sont des réglages nécessaires au fonctionnement : pas de cookie publicitaire ni de mesure d’audience.',
+          'Grimoire garde dans ton navigateur ta session de connexion, ton thème, ta langue, une copie de secours des parties en cours, l’avancement du créateur d’histoires et le plan en cours de dessin. Ce sont des réglages nécessaires au fonctionnement : pas de cookie publicitaire, et la mesure d’utilisation n’enregistre rien sur ton appareil.',
         ],
       },
       {
@@ -102,7 +105,7 @@ export const PRIVACY: Bilingual = {
   en: {
     title: 'Privacy policy',
     intro: [
-      'Grimoire is the keeper’s companion for investigation and horror tabletop games. This page explains what data Grimoire keeps, why, who processes it and for how long. Grimoire shows no advertising, sells no data and uses no analytics or tracking cookies.',
+      'Grimoire is the keeper’s companion for investigation and horror tabletop games. This page explains what data Grimoire keeps, why, who processes it and for how long. Grimoire shows no advertising, sells no data and uses no tracking cookies. Limited usage measurement, described below, helps fix and improve the app.',
       'Data controller: {publisher}. Contact: {contact}.',
     ],
     sections: [
@@ -117,6 +120,7 @@ export const PRIVACY: Bilingual = {
             '**What the Keeper sends a player**: private messages (and whether they were read) and requested rolls, with their result. The Keeper can withdraw a message or a request.',
             '**Your feedback** sent from “Send feedback”: the message, its type, the page you were on, the language, your browser (user agent) and whether we may answer you by e-mail.',
             '**Usage counters** for the AI features (number of calls per month), to apply the monthly limits.',
+            '**Usage measurement**: the pages opened (without the address’s parameters), a few actions (account created, story imported, game started…) with counts and technical identifiers, application errors, the type of device and browser, and your account’s technical identifier. Not your name, your e-mail address, what you write or a recording of your screen. For each call to the AI features: the model, duration, number of tokens and type of error, never the text sent or received. Nothing is measured in the browser of players who open a table link, or on the ambiance screen.',
             '**Connection to ChatGPT or Claude**: the name of the authorised app and the date you authorised it, and the outlines, scenes and pictures the app sends to Grimoire to create or change a story, and the investigator sheets (and the player’s first name) it sends to create or change an investigator.',
           ],
           'Grimoire neither asks for nor keeps any payment, health, government identity or location data.',
@@ -129,6 +133,7 @@ export const PRIVACY: Bilingual = {
             'To provide the service you ask for: your account, your library, your games, the player companion, the ambiance screen and the AI features (performance of a contract).',
             'To protect the service: usage limits, abuse prevention, technical security logs (legitimate interest).',
             'To improve Grimoire from your feedback and, if you agree, answer you (legitimate interest).',
+            'To understand which features are used and spot failures, with usage measurement (legitimate interest). You can object by writing to {contact}.',
             'To send the e-mails your account needs: address confirmation, password reset. No newsletter, no marketing e-mail.',
           ],
         ],
@@ -149,6 +154,7 @@ export const PRIVACY: Bilingual = {
             '**Supabase**: database, authentication, file storage, server functions.',
             '**Vercel**: website hosting (technical request logs, including IP addresses).',
             '**Anthropic**: the AI features described above.',
+            '**PostHog**: usage measurement and error tracking, on servers located in the European Union.',
             '**Resend**: sending account e-mails.',
             '**Google**: sign-in with Google, only if you choose it.',
             '**Gravatar** (Automattic): until you choose a photo, your browser asks it for your profile picture using a fingerprint (SHA-256 hash) of your e-mail address, never the address itself; Gravatar also sees your IP address.',
@@ -175,7 +181,7 @@ export const PRIVACY: Bilingual = {
         blocks: [
           'A player’s phone remembers the investigator picked on a table link. On a shared device, clear the site’s data after the game.',
           'If you choose to keep a recovery copy of a draft, you can reopen it in that tab for up to eight hours.',
-          'Grimoire keeps in your browser your sign-in session, your theme, your language, a backup copy of games in progress, the story creator’s progress and the map you are drawing. These are settings the app needs to work: no advertising cookie and no analytics.',
+          'Grimoire keeps in your browser your sign-in session, your theme, your language, a backup copy of games in progress, the story creator’s progress and the map you are drawing. These are settings the app needs to work: no advertising cookie, and usage measurement stores nothing on your device.',
         ],
       },
       {

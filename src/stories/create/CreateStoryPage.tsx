@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { Tuto } from '@/characters/wizard/parts'
 import { tMsg, useT } from '@/i18n/t'
+import { track } from '@/lib/analytics'
 import { functionErrorMessage } from '@/lib/functions'
 import { cn } from '@/lib/utils'
 import { useLang } from '@/settings/lang'
@@ -201,6 +202,7 @@ function Creator({ userId }: { userId: string }) {
       setPhase({ kind: 'mapsFailed', storyId })
       return
     }
+    track('story_creation_completed', { story_id: storyId, creation_id: id })
     toast.success(t('Ton histoire est prête.'))
     save(null)
     navigate(`/stories/${storyId}`)

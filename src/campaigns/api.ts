@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/auth/auth'
 import { gameKeys } from '@/games/api'
+import { track } from '@/lib/analytics'
 import { supabase } from '@/lib/supabase'
 
 const key = ['campaigns'] as const
@@ -52,7 +53,11 @@ function useWrite<T, R>(run: (input: T) => Promise<R>) {
 }
 
 export const useCreateCampaign = () =>
-  useWrite(async (title: string) => (await supabase.from('campaigns').insert({ title: title.trim() }).select('id').single().throwOnError()).data.id)
+  useWrite(async (title: string) => {
+    const id = (await supabase.from('campaigns').insert({ title: title.trim() }).select('id').single().throwOnError()).data.id
+    track('campaign_created', { campaign_id: id })
+    return id
+  })
 
 /** Its games stay: they only leave the campaign. */
 export const useDeleteCampaign = () =>

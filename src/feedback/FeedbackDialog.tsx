@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/i18n/t'
+import { track } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
 import { useLang } from '@/settings/lang'
 import { isFeedbackLimit, MAX_FEEDBACK, useSendFeedback } from './api'
@@ -28,6 +29,7 @@ export function FeedbackDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     if (!valid) return
     try {
       await send.mutateAsync({ kind, message, contactOk, page: pathname + search, lang })
+      track('feedback_submitted', { kind, contact_ok: contactOk, message_length: length })
       toast.success(t('Merci ! Ton avis est bien arrivé.'))
       setMessage('')
       setKind('idea')

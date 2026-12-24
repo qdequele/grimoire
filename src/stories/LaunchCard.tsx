@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/i18n/t'
+import { track } from '@/lib/analytics'
 import { useKeepPreparation, useLaunch, useOpenPreparation, type Preparation } from '@/preparation/api'
 import { draftOf } from '@/preparation/model'
 import type { StoryRow } from './api'
@@ -93,7 +94,13 @@ function Form({ story, open }: { story: StoryRow; open: Preparation | null }) {
       </details>
       <Button disabled={!chosen.length || busy} onClick={() => launch.mutate(
         { storyId: story.id, draft: draft(), open, lang: t.lang },
-        { onSuccess: (id) => navigate(`/games/${id}`), onError: fail },
+        {
+          onSuccess: (id) => {
+            track('game_started', { story_id: story.id, party_size: chosen.length, has_notes: !!notes.trim() })
+            navigate(`/games/${id}`)
+          },
+          onError: fail,
+        },
       )}>
         {launch.isPending ? <Spinner data-icon="inline-start" /> : <Play data-icon="inline-start" />}
         {t('Lancer la partie')}

@@ -9,6 +9,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { track } from '@/lib/analytics'
 import { supabase } from '@/lib/supabase'
 import { Epigraph, Masthead, SkinToggle } from '@/theme/Masthead'
 import { useT, type T } from '@/i18n/t'
@@ -67,6 +68,7 @@ export function LoginPage() {
     if (mode === 'signin') {
       const { error } = await supabase.auth.signInWithPassword({ email: values.email, password: values.password })
       if (error) setError(error.message)
+      else track('user_signed_in', { method: 'password' })
       return
     }
     // The confirmation link comes back to the site's root: remember where the keeper was going.
@@ -78,8 +80,12 @@ export function LoginPage() {
       // lang: the e-mails (supabase/templates) follow the keeper's language.
       options: { data: { display_name: values.displayName ?? '', lang: t.lang }, emailRedirectTo: window.location.origin },
     })
-    if (error) setError(error.message)
-    else if (!data.session) setConfirmTo(values.email)
+    if (error) {
+      setError(error.message)
+      return
+    }
+    track('user_signed_up', { method: 'password', needs_email_confirmation: !data.session })
+    if (!data.session) setConfirmTo(values.email)
   }
 
   const { errors, isSubmitting } = form.formState

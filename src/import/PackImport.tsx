@@ -11,6 +11,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { storyKeys, useImportPack, useMyStories } from '@/stories/api'
 import { packSceneCount, readPack, splitPacks, unzipPack, type ReadPack } from '@/stories/pack'
 import { tMsg, useT } from '@/i18n/t'
+import { track } from '@/lib/analytics'
 
 interface Item {
   key: string
@@ -84,6 +85,7 @@ export function PackImport() {
           onProgress: (done, total) => update(item.key, { progress: [done, total] }),
         })
         update(item.key, { status: 'done', storyId: row.id, replaced })
+        track('story_pack_imported', { story_id: row.id, replaced: !!replaced, file_count: item.pack.files.length })
       } catch (e) {
         update(item.key, { status: 'failed', error: (e as Error).message })
       }

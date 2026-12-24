@@ -275,6 +275,13 @@ Persistent sidebar (bottom bar on mobile) with Parties, Histoires, Investigateur
 - Accounts: Supabase links Google to an existing account with the same verified e-mail. A new account gets its profile name from Google (`full_name`/`name`, migration `20261106130000`) and its language (`user_metadata.lang`, for the e-mails) on first sign-in (`AuthProvider`).
 - Setup (hosted): Google Cloud Console → OAuth consent screen (Grimoire, scopes openid/email/profile, published) → Credentials → OAuth client ID, type Web: JavaScript origin `https://www.legrimoire.quest`, redirect URI `https://fovyhcbasmmstkocavlp.supabase.co/auth/v1/callback`. Client ID + secret → Supabase Dashboard → Authentication → Providers → Google.
 
+## Analytics (PostHog, EU, project 415423)
+
+- `src/lib/analytics.ts`: `startAnalytics` (from `main.tsx`, only with `VITE_PUBLIC_POSTHOG_PROJECT_TOKEN`), `track(event, properties)` (ids, counts, kinds; never typed text). Page views, `track` events and errors only: no autocapture, replay or remote configuration, nothing stored on the device (`persistence: 'memory'`). The account is identified by its user id alone (`auth.tsx`).
+- `beforeSend` drops everything on pages opened with a secret link (`PRIVATE_PAGES`: `/t`, `/screen`, `/oauth`…) and strips queries, hashes and link tokens from every address. A new route with a token in its address must be added there.
+- Claude calls: `_shared/ai-observability.ts` sends one `$ai_generation` per call without prompts or answers (`POSTHOG_AI_CAPTURE_CONTENT=true` adds them, local debugging only).
+- The privacy policy describes exactly this: change `src/legal/privacy.ts` with it. Production values: Vercel (`VITE_PUBLIC_POSTHOG_*`) and `supabase secrets` (`POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`).
+
 ## Feedback
 
 - Keepers send feedback from the account menu → **Donner mon avis** (`src/feedback/FeedbackDialog.tsx`, rendered next to the menu in `AppLayout`, which unmounts its content on close): a kind (`bug`, `idea`, `praise`, `other`: `kinds.ts`, labels listed in `dataKeys()`), a message (1…4000 chars), "you may reply by e-mail" (`contact_ok`). The page (path + query), language and user agent go with it (`feedbackRow` in `api.ts`, ≤ 500 chars each).

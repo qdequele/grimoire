@@ -40,6 +40,7 @@ import {
 } from '../_shared/import-draft.ts'
 import type { Database, Json } from '../_shared/database.types.ts'
 import { importSystemPrompt, importUserText } from '../_shared/import-prompt.ts'
+import { captureGeneration } from '../_shared/ai-observability.ts'
 import { STORY_SCHEMA } from '../_shared/spec-bundle.ts'
 
 const MODEL = 'claude-opus-5-5'
@@ -226,32 +227,43 @@ Deno.serve(async (req) => {
     const last = input.firstPage + input.pagePaths.length - 1
     const client = new Anthropic({ apiKey })
     timer = setTimeout(() => controller.abort(), left)
+    const system = [{ type: 'text' as const, text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' as const } }]
+    const messages = [
+      {
+        role: 'user' as const,
+        content: [
+          ...images,
+          {
+            type: 'text' as const,
+            text: importUserText({
+              lang: input.lang,
+              context: draftContext(accumulated),
+              pageNumbers: `${input.firstPage}-${last} of ${input.totalPages}`,
+              titleHint: input.title,
+            }) + '\n\n' + ANSWER_FORMAT,
+          },
+        ],
+      },
+    ]
+    // AI Observability: one trace per batch, one session for the whole import (the page images are not sent).
+    const observed = { distinctId: userId, name: 'import_story_batch', sessionId: importRow.id, model: MODEL, system, messages, maxTokens: 64000, startedAt: Date.now(), stream: true }
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 64000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: 'medium' },
-      system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-      messages: [
-        {
-          role: 'user',
-          content: [
-            ...images,
-            {
-              type: 'text',
-              text: importUserText({
-                lang: input.lang,
-                context: draftContext(accumulated),
-                pageNumbers: `${input.firstPage}-${last} of ${input.totalPages}`,
-                titleHint: input.title,
-              }) + '\n\n' + ANSWER_FORMAT,
-            },
-          ],
-        },
-      ],
+      system,
+      messages,
     }, { signal: controller.signal })
-    const message = await stream.finalMessage()
+    let message: Anthropic.Beta.BetaMessage
+    try {
+      message = await stream.finalMessage()
+    } catch (e) {
+      captureGeneration({ ...observed, error: e })
+      throw e
+    }
+    captureGeneration({ ...observed, message })
     clearTimeout(timer)
 
     if (message.stop_reason === 'refusal') {
