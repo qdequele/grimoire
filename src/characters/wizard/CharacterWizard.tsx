@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -19,6 +19,7 @@ export interface CharacterWizardProps {
   extraActions?: ReactNode
   /** One column, step list on top: inside the phone companion's narrow layout. */
   compact?: boolean
+  embedded?: boolean
   /** The save button's text, when it doesn't save (the public tool shows the sheet to print). */
   saveLabel?: string
   /** h2 when the page already has its own title. */
@@ -26,11 +27,13 @@ export interface CharacterWizardProps {
 }
 
 /** The 7-step creation wizard: step list, current step, save. The step is `?etape=` in the URL. */
-export function CharacterWizard({ initial, editing, onSave, extraActions, compact = false, saveLabel, heading: Heading = 'h1' }: CharacterWizardProps) {
+export function CharacterWizard({ initial, editing, onSave, extraActions, compact = false, embedded = false, saveLabel, heading: Heading = 'h1' }: CharacterWizardProps) {
   const t = useT()
   const { draftKey } = useWizardHost()
   const [params, setParams] = useSearchParams()
-  const step = Math.min(STEPS.length - 1, Math.max(0, Number(params.get('etape') ?? 1) - 1))
+  const top = useRef<HTMLDivElement>(null)
+  const [localStep, setLocalStep] = useState(0)
+  const step = embedded ? localStep : Math.min(STEPS.length - 1, Math.max(0, Number(params.get('etape') ?? 1) - 1))
   const [draft, setDraft] = useState<CreationDraft>(initial)
   const [confirmReset, setConfirmReset] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -42,6 +45,11 @@ export function CharacterWizard({ initial, editing, onSave, extraActions, compac
       return next
     })
   const goTo = (i: number) => {
+    if (embedded) {
+      setLocalStep(i)
+      top.current?.closest('[role="dialog"]')?.scrollTo(0, 0)
+      return
+    }
     // Other query parameters (the keeper's ?joueur=) are read once by the page: replaced like before.
     setParams({ etape: String(i + 1) })
     window.scrollTo(0, 0)
@@ -65,7 +73,7 @@ export function CharacterWizard({ initial, editing, onSave, extraActions, compac
   }
 
   return (
-    <div className={cn('grid grid-cols-1 gap-8', !compact && 'lg:grid-cols-[15rem_minmax(0,1fr)]', compact && 'gap-5')}>
+    <div ref={top} className={cn('grid grid-cols-1 gap-8', !compact && 'lg:grid-cols-[15rem_minmax(0,1fr)]', compact && 'gap-5')}>
       <nav aria-label={t('Étapes de création')} className="min-w-0">
         <p className="eyebrow mb-3">{editing ? t('Modifier l’investigateur') : t('Création d’investigateur')}</p>
         <ol className={cn('flex gap-1 overflow-x-auto', !compact && 'lg:flex-col')}>

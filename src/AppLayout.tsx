@@ -1,6 +1,6 @@
-import { Inbox, LogOut, MessageSquare, Settings } from 'lucide-react'
+import { BookOpen, Dices, FolderOpen, Users, Inbox, LogOut, MessageSquare, Settings } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
+import { Link, Navigate, ScrollRestoration, Outlet, useLocation } from 'react-router'
 import { useAuth, useProfile } from '@/auth/auth'
 import { KeeperAvatar } from '@/auth/KeeperAvatar'
 import { ResumeAfterLogin } from '@/auth/LoginPage'
@@ -23,15 +23,6 @@ import { LandingPage } from '@/landing/LandingPage'
 import { LegalLinks } from '@/legal/LegalPage'
 import { cn } from '@/lib/utils'
 
-// The Atelier's pages keep their own addresses.
-const ATELIER = /^\/(atelier|write|characters|stories\/(mine|create|import|maps))(\/|$)/
-const NAV = [
-  { to: '/stories', label: 'Bibliothèque' },
-  { to: '/atelier', label: 'Atelier' },
-  { to: '/campaigns', label: 'Campagnes' },
-  { to: '/settings', label: 'Réglages' },
-]
-
 function AccountMenu() {
   const t = useT()
   const { session } = useAuth()
@@ -43,8 +34,9 @@ function AccountMenu() {
   return (
     <>
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="rounded-full" aria-label={t('Compte')} />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" className="h-auto rounded-full p-0 md:w-full md:justify-start md:gap-3" aria-label={t('Compte')} />}>
         <KeeperAvatar />
+        <span className="hidden text-sm md:inline">{t('Compte')}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-56">
         <DropdownMenuGroup>
@@ -55,10 +47,6 @@ function AccountMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem render={<Link to="/settings" />}>
-            <Settings />
-            {t('Réglages')}
-          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setFeedback(true)}>
             <MessageSquare />
             {t('Donner mon avis')}
@@ -108,11 +96,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
  * elsewhere; coming back from Google with an error, "/" goes to /login too, which shows it.
  */
 export function AppLayout() {
-  const t = useT()
   const { session, ready } = useAuth()
-  // The home screen has its own big title block, like the legacy menu: no top bar there.
-  const { pathname } = useLocation()
-  const isHome = pathname === '/'
+  const isHome = useLocation().pathname === '/'
 
   if (!ready) {
     return (
@@ -127,42 +112,58 @@ export function AppLayout() {
   const resume = isHome ? rememberedNext() : null
   if (resume) return <ResumeAfterLogin to={resume} />
 
+  return <Workspace key={session.user.id} />
+}
+
+function Workspace() {
+  const t = useT()
+  const { pathname, search } = useLocation()
+  const [last, remember] = useState<Record<string, string>>({})
+  const area = /^\/(stories|write)(?:\/|$)/.test(pathname) ? 'stories'
+    : pathname.startsWith('/resources') ? 'resources'
+    : pathname.startsWith('/characters') ? 'characters'
+    : /^\/(settings|admin)/.test(pathname) ? 'settings' : 'games'
+
+  // Keep the last collection or selected sheet, never a transient form or a launch URL.
+  const collection = ['/stories', '/stories/mine', '/characters', '/characters/mine', '/characters/joueurs', '/resources/maps', '/resources/items'].includes(pathname)
+  const sheet = /^\/characters\/[0-9a-f-]{36}$/i.test(pathname)
+  const address = pathname + search
+  if ((collection || sheet) && last[area] !== address) {
+    remember({ ...last, [area]: address, ...(collection && { [pathname]: address }) })
+  }
+
+  const links = [
+    { key: 'games', to: '/', label: t('Parties'), icon: Dices },
+    { key: 'stories', to: last.stories ?? '/stories/mine', label: t('Histoires'), icon: BookOpen },
+    { key: 'characters', to: last.characters ?? '/characters/mine', label: t('Investigateurs'), icon: Users },
+    { key: 'resources', to: last.resources ?? '/resources/maps', label: t('Ressources'), icon: FolderOpen },
+    { key: 'settings', to: '/settings', label: t('Réglages'), icon: Settings },
+  ]
   return (
-    <div className="relative flex min-h-svh flex-col">
-      {isHome ? (
-        <div className="absolute top-4 right-4 sm:right-10">
+    <div className="min-h-svh md:grid md:grid-cols-[12.5rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)] print:block">
+      <aside className="flex items-center justify-between border-b border-gold/25 bg-card px-4 py-2 md:sticky md:top-0 md:h-svh md:overflow-y-auto md:flex-col md:items-stretch md:border-r md:border-b-0 md:py-7 print:hidden">
+        <Link to="/" className="font-heading text-2xl text-gold md:mb-8 md:px-3 md:text-3xl">Grimoire</Link>
+        <nav aria-label={t('Navigation principale')} className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-gold/30 bg-card pb-[env(safe-area-inset-bottom)] md:static md:flex-1 md:flex-col md:justify-start md:gap-1 md:border-0 md:bg-transparent md:pb-4">
+          {links.map(({ key, to, label, icon: Icon }) => (
+            <Link key={key} to={to} aria-current={area === key ? 'page' : undefined}
+              className={cn('flex flex-col items-center gap-1 border-t-2 border-transparent px-1 py-2 text-[0.68rem] max-[360px]:px-0.5 max-[360px]:text-[0.625rem] font-medium text-muted-foreground hover:text-gold md:flex-row md:gap-3 md:border-t-0 md:border-l-2 md:px-3 md:py-3 md:text-sm',
+                key === 'settings' && 'md:mt-auto',
+                area === key && 'border-gold bg-gold/10 text-gold')}>
+              <Icon className="size-5" />{label}
+            </Link>
+          ))}
+        </nav>
+        <div className="flex items-center gap-3 md:border-t md:border-gold/25 md:px-1 md:pt-4">
           <AccountMenu />
         </div>
-      ) : (
-        <header className="app-header">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-10">
-            <Link to="/" className="font-heading text-2xl text-gold">Grimoire</Link>
-            <nav className="order-last flex w-full justify-between gap-1 overflow-x-auto sm:order-none sm:w-auto sm:flex-1 sm:justify-start">
-              {NAV.map((n) => (
-                <NavLink
-                  key={n.to}
-                  to={n.to}
-                  className={({ isActive }) =>
-                    cn(
-                      'px-0.5 py-1.5 text-[0.625rem] font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase hover:text-gold sm:px-3 sm:text-xs sm:tracking-[0.14em]',
-                      (n.to === '/atelier' ? ATELIER.test(pathname) : isActive && !ATELIER.test(pathname)) && 'text-gold',
-                    )
-                  }
-                >
-                  {t(n.label)}
-                </NavLink>
-              ))}
-            </nav>
-            <AccountMenu />
-          </div>
-        </header>
-      )}
-      <main className={cn('mx-auto w-full max-w-6xl flex-1 px-4 sm:px-10', isHome ? 'py-16 lg:py-[4.5rem]' : 'py-10')}>
-        <Outlet />
-      </main>
-      <footer className="mx-auto w-full max-w-6xl px-4 pb-6 sm:px-10">
-        <LegalLinks t={t} />
-      </footer>
+      </aside>
+      <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-7 md:pb-6 xl:px-10">
+        <main className="flex-1 py-7 lg:py-10">
+          <Outlet context={last} />
+        </main>
+        <footer><LegalLinks t={t} /></footer>
+      </div>
+      <ScrollRestoration getKey={location => location.pathname === '/' ? location.key : location.pathname + location.search} />
     </div>
   )
 }

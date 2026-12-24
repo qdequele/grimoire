@@ -24,14 +24,14 @@ const WOOD = '#cfa96f'
 const DARK = '#a07a49'
 const STONE = '#c9bea6'
 const CLOTH = '#b88a6a'
-const LEAF = '#a7ae72'
-const PINE = '#87935d'
+const LEAF = '#889957'
+const PINE = '#526f53'
 const WATER = '#a3b7b2'
 const METAL = '#a6a395'
 const FIRE = '#dc8f3c'
 const PALE = '#f6eedb'
-const ROOF = '#bf9268'
-const SLATE = '#9c9a90'
+const ROOF = '#bd7650'
+const SLATE = '#7c8586'
 
 /** Ink lines. */
 const ink = (w = 3) => `fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`
@@ -370,17 +370,21 @@ function roof(w: number, h: number, colour: string, hatch: number): string {
   let tiles = ''
   if (along) for (let x = 24; x < w - 20; x += hatch) tiles += `M${f(x)} 20V${f(h / 2 - 6)}M${f(x + hatch / 2)} ${f(h / 2 + 6)}V${f(h - 20)}`
   else for (let y = 24; y < h - 20; y += hatch) tiles += `M20 ${f(y)}H${f(w / 2 - 6)}M${f(w / 2 + 6)} ${f(y + hatch / 2)}H${f(w - 20)}`
-  return rect(10, 10, w - 20, h - 20, wash(colour)) + path(tiles, `${ink(1)} opacity=".55"`) + path(ridge, ink(3))
+  return rect(18, 19, w - 20, h - 20, 'fill="#37241c" opacity=".32"') +
+    rect(10, 10, w - 20, h - 20, wash(colour, 4)) +
+    rect(10, h / 2, w - 20, h / 2 - 10, 'fill="#482e2b" opacity=".34"') +
+    path(tiles, `${ink(1.6)} opacity=".55"`) + path(ridge, ink(6)) +
+    path(`M15 15H${w - 15}M15 ${h / 2 - 5}H${w - 15}`, 'stroke="#ffe2a5" stroke-width="4"')
 }
 
 const OUTDOOR: Stamp[] = [
   {
     id: 'tree', kinds: ['outdoor'], size: [1, 1], label: { fr: 'Arbre', en: 'Tree' },
-    body: path(blob(50, 50, 38, 9, 2), wash(LEAF, 2.5)) + path(blob(46, 46, 20, 6, 7, 1.3), `fill="none" stroke="currentColor" stroke-width="1.4" opacity=".7"`) + circle(52, 52, 3, 'fill="currentColor"'),
+    body: circle(57, 59, 39, 'fill="#343322" opacity=".28"') + path(blob(50, 50, 38, 9, 2), wash(LEAF, 2.5)) + path(blob(42, 42, 25, 6, 7, 1.3), `fill="#bfd177" stroke="currentColor" stroke-width="1.4" opacity=".7"`) + circle(52, 52, 3, 'fill="currentColor"'),
   },
   {
     id: 'conifer', kinds: ['outdoor'], size: [1, 1], label: { fr: 'Conifère', en: 'Conifer' },
-    body: path(star(50, 50, 40, 11, 0.74), wash(PINE, 2.5)) + path(star(50, 50, 22, 7, 0.6), `fill="none" stroke="currentColor" stroke-width="1.3" opacity=".7"`) + circle(50, 50, 3, 'fill="currentColor"'),
+    body: circle(57, 59, 37, 'fill="#343322" opacity=".28"') + path(star(50, 50, 46, 11, 0.74), wash(PINE, 2.5)) + path(star(46, 45, 28, 7, 0.6), `fill="#9bad74" stroke="currentColor" stroke-width="1.3" opacity=".7"`) + circle(50, 50, 3, 'fill="currentColor"'),
   },
   {
     id: 'bush', kinds: ['outdoor'], size: [1, 1], label: { fr: 'Buisson', en: 'Bush' },
@@ -438,7 +442,7 @@ const OUTDOOR: Stamp[] = [
   },
   {
     id: 'gravestone', kinds: ['outdoor'], size: [1, 1], label: { fr: 'Tombe', en: 'Grave' },
-    body: `<ellipse cx="50" cy="60" rx="22" ry="32" fill="#a7ae72" fill-opacity=".5" stroke="currentColor" stroke-width="1.4"/>` + path('M36 24Q36 12 50 12Q64 12 64 24V34H36Z', wash(STONE, 2.5)),
+    body: `<ellipse cx="50" cy="60" rx="22" ry="32" fill="#889957" fill-opacity=".5" stroke="currentColor" stroke-width="1.4"/>` + path('M36 24Q36 12 50 12Q64 12 64 24V34H36Z', wash(STONE, 2.5)),
   },
   {
     id: 'cross', kinds: ['outdoor'], size: [1, 1], label: { fr: 'Croix', en: 'Cross' },

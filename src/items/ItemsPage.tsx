@@ -1,6 +1,7 @@
-// `/characters/objets` (Investigateurs → Objets): every catalogue card, laid out like a card set
+// `/resources/items` (Ressources → Objets): every catalogue card, laid out like a card set
 // (CatalogGallery: search, type filter, a card picked up opens big), where the keeper gives a card to
 // one of their investigators.
+import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -14,7 +15,10 @@ import { useGiveItem, useItemCounts } from './api'
 import { CATALOG_BY_ID } from './catalog'
 import { CatalogGallery } from './CatalogGallery'
 import { DocumentFields, filledCard, type DocumentDraft } from './DocumentFields'
-import type { ViewedCard } from './CardViewer'
+import { ItemEditor } from './GiveItemDialog'
+import { ItemCard } from './ItemCard'
+import { useItemCollection } from './collection'
+import { CardViewer, type ViewedCard } from './CardViewer'
 import { ITEM_LIMITS } from './item'
 import { localCard } from './text'
 
@@ -88,8 +92,34 @@ function GivePanel({ viewed }: { viewed: ViewedCard }) {
 
 export function ItemsPage() {
   const t = useT()
+  const { entries, error } = useItemCollection()
+  const [editing, edit] = useState<(typeof entries)[number] | 'new' | null>(null)
+  const [viewed, view] = useState<ViewedCard | null>(null)
   return (
     <div className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-heading text-2xl">{t('Mes objets')}</h2>
+        <Button onClick={() => edit('new')}><Plus />{t('Créer un objet')}</Button>
+      </header>
+      {error && <p role="alert">{t('Collection indisponible ou modifiée. Recharge avant de réessayer.')}</p>}
+      {editing && <ItemEditor original={editing === 'new' ? undefined : editing} close={() => edit(null)} />}
+      {!!entries.length && (
+        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {entries.map(row => (
+            <li key={row.id} className="flex flex-col gap-2">
+              <button type="button" className="icard-pick" aria-label={row.body.name}
+                onClick={event => view({ key: row.id, card: row.body, source: { kind: 'keeper' }, from: event.currentTarget.getBoundingClientRect() })}>
+                <ItemCard card={row.body} source={{ kind: 'keeper' }} />
+              </button>
+              <Button variant="ghost" size="sm" onClick={() => edit(row)}>{t('Modifier')}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CardViewer viewed={viewed} onClose={() => view(null)}>
+        {viewed && <GivePanel key={viewed.key} viewed={viewed} />}
+      </CardViewer>
+      <h2 className="font-heading text-2xl">{t('Catalogue')}</h2>
       <p className="max-w-2xl font-serif text-lg text-muted-foreground">
         {t('Les objets que tes investigateurs peuvent trouver ou recevoir. Choisis une carte pour la voir de près et la donner.')}
       </p>

@@ -131,7 +131,7 @@ test('keeper creates an investigator, then plays a marketplace story', async ({ 
   test.setTimeout(90_000) // long flow: wizard, then game(s)
   await signUp(page)
 
-  await page.getByRole('link', { name: /^Atelier/ }).click()
+  await page.getByRole('link', { name: /^Investigateurs/ }).click()
   await page.getByRole('button', { name: 'Nouvel investigateur' }).click()
   await createJournalist(page, 'Ada Lark')
   await expect(page.getByRole('link', { name: 'Ada Lark' })).toBeVisible()
@@ -139,7 +139,9 @@ test('keeper creates an investigator, then plays a marketplace story', async ({ 
   await expect(page.getByText('SAN 60')).toBeVisible() // = POW
 
   // Marketplace story → start a game with that investigator
-  await page.getByRole('link', { name: 'Bibliothèque', exact: true }).click()
+  await page.getByRole('link', { name: 'Histoires', exact: true }).click()
+  await page.getByRole('link', { name: 'Bibliothèque' }).click()
+  await expect(page.getByRole('link', { name: 'Bibliothèque' })).toHaveAttribute('aria-current', 'page')
   // The library shows French stories first (the app's language); The Silent Light is in English.
   await page.getByLabel("Langue de l'histoire").selectOption('en')
   const card = page.getByRole('link', { name: 'The Silent Light' })
@@ -159,11 +161,12 @@ test('keeper creates an investigator, then plays a marketplace story', async ({ 
 
 test('keeper adds a ready-made investigator, which then opens in the wizard like their own', async ({ page }) => {
   await signUp(page)
-  await page.goto('/atelier')
-  const tabs = page.getByRole('navigation', { name: 'Atelier' })
-  await expect(tabs.getByRole('link')).toHaveText(['Tout', 'Histoires', 'Investigateurs', 'Plans', 'Objets'])
-  await tabs.getByRole('link', { name: 'Investigateurs' }).click()
-  await page.getByRole('button', { name: 'Investigateurs prêts à jouer' }).first().click()
+  // The old collection URL still opens the ready-made investigators.
+  await page.goto('/characters')
+  const tabs = page.getByRole('navigation', { name: 'Investigateurs' })
+  await expect(tabs.getByRole('link')).toHaveText(['Mes personnages', 'Joueurs', 'Prétirés'])
+  await tabs.getByRole('link', { name: 'Mes personnages' }).click()
+  await tabs.getByRole('link', { name: 'Prétirés' }).click()
   await expect(page).toHaveURL(/\/characters$/)
   const cards = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Ajouter .+ à mes personnages$/ }) })
   await expect(cards).toHaveCount(12)
@@ -555,26 +558,25 @@ test('keeper copies a marketplace story into their own stories', async ({ page }
   await expect(page.getByRole('link', { name: 'The Silent Light' })).toBeVisible()
 })
 
-test('main menu: the Atelier gathers everything a keeper makes, players, settings', async ({ page }) => {
+test('main menu: stories, investigators with their players, settings', async ({ page }) => {
   test.setTimeout(90_000) // includes the creation wizard
   await signUp(page)
-  const menu = page.getByRole('list').first()
-  await expect(menu.getByRole('link')).toHaveText([/^Nouvelle partie/, /^Atelier/, /^Campagnes/, /^Réglages/])
+  const menu = page.getByRole('navigation', { name: 'Navigation principale' })
+  await expect(menu.getByRole('link')).toHaveText(['Parties', 'Histoires', 'Investigateurs', 'Ressources', 'Réglages'])
+  await expect(page.getByRole('link', { name: /^Campagnes/ })).toHaveAttribute('href', '/campaigns')
 
-  // Atelier: one block per kind of thing, each with its ways to start
-  await menu.getByRole('link', { name: /^Atelier/ }).click()
-  for (const name of ['Histoires', 'Investigateurs', 'Plans', 'Objets']) await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
-  for (const name of ['Créer avec l’IA', 'Écrire moi-même', 'Nouvel investigateur', 'Dessiner un plan', 'Voir les cartes']) {
-    await expect(page.getByRole('button', { name })).toBeVisible()
-  }
-  const tabs = page.getByRole('navigation', { name: 'Atelier' })
-  await tabs.getByRole('link', { name: 'Histoires' }).click()
-  await page.getByRole('button', { name: 'Importer', exact: true }).click()
+  // Histoires: library, my stories, import
+  await menu.getByRole('link', { name: /^Histoires/ }).click()
+  const storyTabs = page.getByRole('navigation', { name: 'Histoires' })
+  await expect(storyTabs.getByRole('link')).toHaveText(['Mes histoires', 'Bibliothèque'])
+  await expect(storyTabs.getByRole('link', { name: 'Mes histoires' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('button', { name: 'Nouvelle histoire' }).click()
+  await page.getByRole('link', { name: 'Importer une histoire' }).click()
   await expect(page.getByRole('tab', { name: 'Packs Grimoire' })).toBeVisible()
 
   // Investigateurs → Joueurs: add a player, create their investigator from their card
-  await tabs.getByRole('link', { name: 'Investigateurs' }).click()
-  await page.getByRole('button', { name: 'Joueurs', exact: true }).click()
+  await page.getByRole('link', { name: 'Investigateurs', exact: true }).first().click()
+  await page.getByRole('navigation', { name: 'Investigateurs' }).getByRole('link', { name: 'Joueurs' }).click()
   await expect(page.getByText('Aucun joueur')).toBeVisible()
   await page.getByRole('textbox', { name: 'Prénom' }).fill('Jo')
   await page.getByRole('button', { name: 'Ajouter un joueur' }).click()
@@ -598,9 +600,9 @@ test('main menu: the Atelier gathers everything a keeper makes, players, setting
   await jo.getByRole('button', { name: 'Renommer' }).click()
   const joanna = page.getByRole('article', { name: 'Joanna' })
   await expect(joanna).toBeVisible()
-  await tabs.getByRole('link', { name: 'Investigateurs' }).click()
+  await page.getByRole('navigation', { name: 'Investigateurs' }).getByRole('link', { name: 'Mes personnages' }).click()
   await expect(page.getByText('joué par Joanna')).toBeVisible()
-  await page.getByRole('button', { name: 'Joueurs', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Investigateurs' }).getByRole('link', { name: 'Joueurs' }).click()
   await joanna.getByRole('button', { name: 'Retirer' }).click()
   await joanna.getByRole('button', { name: 'Oui' }).click()
   await expect(page.getByRole('heading', { name: 'Sans joueur' })).toBeVisible()
@@ -622,9 +624,9 @@ test('keeper browses the item cards, searches one, opens it and gives it to an i
   await page.goto('/characters/new')
   await createJournalist(page, 'Iris Vane')
 
-  await page.goto('/characters')
+  await page.getByRole('link', { name: 'Ressources' }).click()
   await page.getByRole('link', { name: 'Objets', exact: true }).click()
-  await expect(page).toHaveURL(/\/characters\/objets$/)
+  await expect(page).toHaveURL(/\/resources\/items$/)
   await expect(page.getByText('96 cartes')).toBeVisible()
 
   // The search reaches what a card helps with, not only its name.
@@ -715,12 +717,12 @@ test('the whole app follows the language chosen in settings', async ({ page }) =
 
   await page.getByRole('link', { name: 'Grimoire', exact: true }).click()
   await expect(page.getByText('Good evening, Keeper')).toBeVisible()
-  const menu = page.getByRole('list').first()
-  await expect(menu.getByRole('link')).toHaveText([/^New game/, /^Workshop/, /^Campaigns/, /^Settings/])
+  const menu = page.getByRole('navigation', { name: 'Main navigation' })
+  await expect(menu.getByRole('link')).toHaveText(['Games', 'Stories', 'Investigators', 'Resources', 'Settings'])
 
-  await menu.getByRole('link', { name: /^Workshop/ }).click()
-  await expect(page.getByRole('navigation', { name: 'Workshop' }).getByRole('link')).toHaveText(['All', 'Stories', 'Investigators', 'Maps', 'Items'])
-  await page.getByRole('link', { name: 'Library', exact: true }).click()
+  await menu.getByRole('link', { name: /^Stories/ }).click()
+  await expect(page.getByRole('navigation', { name: 'Stories' }).getByRole('link')).toHaveText(['My stories', 'Library'])
+  await page.getByRole('link', { name: 'Library' }).click()
   await page.getByRole('link', { name: 'The Silent Light' }).click()
   await expect(page.getByRole('button', { name: 'Start the game' })).toBeVisible()
 
@@ -901,8 +903,9 @@ test.describe('AI features (fake Claude API)', () => {
 
   test('keeper creates an original story from the questionnaire', async ({ page }) => {
     await signUp(page)
-    await page.getByRole('link', { name: /^Atelier/ }).click()
-    await page.getByRole('button', { name: 'Créer avec l’IA' }).click()
+    await page.getByRole('link', { name: /^Histoires/ }).click()
+    await page.getByRole('button', { name: 'Nouvelle histoire' }).click()
+    await page.getByRole('link', { name: 'Générer avec l’IA' }).click()
     await expect(page.getByRole('heading', { name: 'Créer une histoire', level: 1 })).toBeVisible()
 
     // 1. Setting: English story, a place of our own, the rest from "Inspire me"
@@ -995,4 +998,71 @@ test.describe('AI features (fake Claude API)', () => {
     await expect(page.getByRole('heading', { name: 'The Quiet Mill', level: 1 })).toBeVisible({ timeout: 60_000 })
     expect(failed).toBe(true)
   })
+})
+
+test('keeper creates reusable maps and items, then gives a copy to an investigator', async ({ page }) => {
+  test.setTimeout(60_000)
+  await signUp(page)
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const nav = page.getByRole('navigation', { name: 'Navigation principale' })
+  await nav.getByText('Ressources').click()
+  await expect(page.getByRole('navigation', { name: 'Ressources' }).getByRole('link')).toHaveText(['Plans', 'Objets'])
+  await click('Créer un plan')
+  const title = page.getByLabel('Titre', { exact: true })
+  await title.fill('La maison des gardes')
+  await click('Ajouter à mes plans')
+  await expect(page.getByText('Plan enregistré.')).toBeVisible()
+  await title.fill('Le poste des gardes')
+  await click('Enregistrer les modifications')
+  await expect(page.getByRole('button', { name: /Le poste des gardes/ })).toBeVisible()
+  await page.reload()
+  await click('Créer un plan')
+  await page.getByRole('button', { name: /Le poste des gardes/ }).click()
+  await expect(title).toHaveValue('Le poste des gardes')
+  await nav.getByText('Investigateurs').click()
+  await page.getByRole('link', { name: 'Prétirés' }).click()
+  await click('Ajouter Eleanor Whitcomb à mes personnages')
+  await expect(page.getByText('Dans tes personnages')).toBeVisible()
+  await nav.getByText('Ressources').click()
+  await page.getByRole('link', { name: 'Objets', exact: true }).click()
+  await click('Créer un objet')
+  await page.getByLabel('Nom', { exact: true }).fill('Clé du poste')
+  await page.getByRole('dialog').getByLabel('Type', { exact: true }).selectOption('key')
+  await click('Ajouter à mes objets')
+  await expect(page.getByRole('button', { name: 'Clé du poste' })).toBeVisible()
+  await page.reload()
+  await click('Modifier')
+  await page.getByLabel('Nom', { exact: true }).fill('Clé des gardes')
+  await click('Enregistrer les modifications')
+  await click('Clé des gardes')
+  await click('Donner « Clé des gardes » à Eleanor Whitcomb')
+  await expect(page.getByText(/Eleanor Whitcomb reçoit/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await click('Modifier')
+  await click('Supprimer')
+  await click('Confirmer la suppression')
+  await expect(page.getByRole('button', { name: 'Clé des gardes' })).toHaveCount(0)
+  await nav.getByText('Investigateurs').click()
+  await page.getByRole('link', { name: 'Mes personnages' }).click()
+  await page.getByRole('link', { name: 'Eleanor Whitcomb' }).click()
+  await expect(page.getByText('Clé des gardes').first()).toBeVisible()
+})
+
+test('mobile resources redirects old links and remembers the selected collection and filters', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await signUp(page)
+  await page.goto('/stories/maps')
+  await expect(page).toHaveURL(/\/resources\/maps$/)
+  const nav = page.getByRole('navigation', { name: 'Navigation principale' })
+  const resources = nav.getByRole('link', { name: 'Ressources' })
+  await expect(resources).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'Créer un plan' })).toBeVisible()
+  expect(await nav.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.goto('/characters/objets?q=grimper')
+  await expect(page).toHaveURL(/\/resources\/items\?q=grimper$/)
+  await nav.getByText('Investigateurs').click()
+  await expect(page).toHaveURL(/\/characters\/mine$/)
+  await resources.click()
+  await expect(page.getByRole('searchbox', { name: 'Chercher un objet' })).toHaveValue('grimper')
+  await expect(resources).toHaveAttribute('aria-current', 'page')
 })
