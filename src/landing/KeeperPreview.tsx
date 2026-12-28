@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { Maximize2 } from 'lucide-react'
 import { useState } from 'react'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -20,7 +21,7 @@ export function KeeperPreview() {
 
   return (
     <figure className="flex min-w-0 flex-col gap-3">
-      <Dialog>
+      <Dialog onOpenChange={(open) => { if (open) publicAction('keeper_preview') }}>
         <DialogTrigger className="group relative cursor-zoom-in border border-gold/60 bg-card p-1.5 hover:border-gold" aria-label={t('Agrandir l’écran du gardien')}>
           <span className="block overflow-hidden">
             <img src={src} width={1440} height={820} fetchPriority="high" alt={alt}

@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { Printer } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
@@ -238,7 +239,7 @@ export function BlankSheetPage({ lang }: { lang: Lang }) {
           <p>{t('Une fiche de personnage vierge pour les jeux d’enquête et d’horreur au d100 : caractéristiques avec leur moitié et leur cinquième, valeurs dérivées, toutes les compétences avec leur valeur de base, armes, profil et équipement. Deux pages A4, en noir et blanc.')}</p>
         </ToolIntro>
         <div className="flex flex-wrap gap-3">
-          <Button size="lg" onClick={() => window.print()}>
+          <Button size="lg" onClick={() => { publicAction('print'); window.print() }}>
             <Printer data-icon="inline-start" />
             {t('Imprimer la fiche')}
           </Button>

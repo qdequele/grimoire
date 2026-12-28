@@ -1,3 +1,5 @@
+import { publicPage } from '@/tools/pages'
+import { discoverySource } from './discovery'
 import posthog, { type CaptureResult } from 'posthog-js'
 
 // Pages opened with a secret link (a player's phone, the ambiance screen), and the sign-in approval of
@@ -12,11 +14,18 @@ export const scrubText = (text: string): string =>
     .replace(/(https?:\/\/[^\s?#"'<>]*)[?#][^\s"'<>]*/g, '$1')
     .replace(/\/(t|screen)\/[^\s/?#"'<>]+/g, '/$1/…')
 
+// The SDK also nests the same fields under initial_ and session_entry_ aliases.
+const RAW_SOURCE = /^(?:\$?(?:initial|session_entry)_)?\$?(?:utm_.*|referrer|referring_domain|search_keyword|gclid|msclkid|fbclid|dclid|gbraid|wbraid)$/i
+
 function scrub(value: unknown): unknown {
   if (typeof value === 'string') return scrubText(value)
   if (Array.isArray(value)) return value.map(scrub)
   // Plain objects only: a Date stays a Date.
-  if (value && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrub(v)]))
+  if (value && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value)
+      .filter(([key]) => !RAW_SOURCE.test(key))
+      .map(([k, v]) => [k, scrub(v)]))
+  }
   return value
 }
 
@@ -42,6 +51,8 @@ export function startAnalytics(token: string, host: string | undefined): void {
     ui_host: 'https://eu.posthog.com',
     defaults: '2026-01-30',
     persistence: 'memory',
+    save_referrer: false,
+    store_google: false,
     autocapture: false,
     rageclick: false,
     capture_heatmaps: false,
@@ -63,4 +74,22 @@ export function startAnalytics(token: string, host: string | undefined): void {
 export function track(event: string, properties?: Record<string, string | number | boolean | null>): void {
   if (!posthog.__loaded) return
   posthog.capture(event, properties)
+}
+
+// The first public page in this document supplies the breakdown for subsequent
+// signups and games. PostHog uses memory only, so a reload starts a new visit.
+export function publicView(path: string, lang: string) {
+  if (!posthog.__loaded) return
+  if (!posthog.get_property('entry_page')) {
+    const { channel, provider } = discoverySource(document.referrer, window.location.search)
+    posthog.register({ entry_page: path, entry_language: lang, discovery_channel: channel, discovery_provider: provider })
+    track('public_visit')
+  }
+  track('public_page_viewed', { page: path, language: lang })
+}
+
+export function publicAction(action: 'roll' | 'generate' | 'print' | 'download' | 'keeper_preview' | 'map_preview') {
+  if (!posthog.__loaded) return
+  const page = publicPage(window.location.pathname)
+  if (page) track('public_action', { page: page.path, language: page.lang, action })
 }

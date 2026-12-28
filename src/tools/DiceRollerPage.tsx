@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { Dices } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -170,7 +171,10 @@ function FreeRoller({ onRoll }: { onRoll: (r: Roll) => void }) {
 export function DiceRollerPage({ lang }: { lang: Lang }) {
   const t = useT()
   const [history, setHistory] = useState<Roll[]>([])
-  const add = (r: Roll) => setHistory((h) => [r, ...h].slice(0, HISTORY))
+  const add = (r: Roll) => {
+    publicAction('roll')
+    setHistory((h) => [r, ...h].slice(0, HISTORY))
+  }
   const other: Lang = lang === 'fr' ? 'en' : 'fr'
 
   return (

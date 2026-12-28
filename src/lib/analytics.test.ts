@@ -20,6 +20,16 @@ describe('analytics', () => {
       '/',
     )
     expect(JSON.stringify(sent)).not.toContain('s3cret')
-    expect(sent?.properties).toMatchObject({ $current_url: 'https://x.test/', $referrer: 'https://x.test/t/…/c/1', n: 3 })
+    expect(sent?.properties).toMatchObject({ $current_url: 'https://x.test/', n: 3 })
   })
+})
+
+it('drops URL attribution fields sent automatically by the analytics SDK', () => {
+  const sent = beforeSend(event({ $referrer: 'https://example.com/private', utm_source: 'private', $session_entry_referrer: 'https://x.test/private', $session_entry_utm_term: 'private', $set_once: { $initial_utm_term: 'private' } }), '/en')
+  expect(JSON.stringify(sent)).not.toContain('private')
+})
+
+it('retains the fixed discovery labels on conversion events', () => {
+  const conversion = beforeSend(event({ discovery_channel: 'ai', discovery_provider: 'chatgpt', entry_page: '/en', entry_language: 'en' }), '/login')
+  expect(conversion?.properties).toMatchObject({ discovery_channel: 'ai', discovery_provider: 'chatgpt', entry_page: '/en', entry_language: 'en' })
 })

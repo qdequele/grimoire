@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { Play, Printer } from 'lucide-react'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
@@ -244,7 +245,7 @@ function Story({ story }: { story: PublicStory }) {
           ) : null}
           <div className="flex flex-wrap gap-3 print:hidden">
             <LinkButton size="lg" to={playHref}><Play data-icon="inline-start" />{t('Jouer dans Grimoire')}</LinkButton>
-            <Button size="lg" variant="outline" onClick={() => window.print()}>
+            <Button size="lg" variant="outline" onClick={() => { publicAction('print'); window.print() }}>
               <Printer data-icon="inline-start" />
               {t('Imprimer le scénario')}
             </Button>

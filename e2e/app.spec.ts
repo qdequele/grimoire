@@ -64,9 +64,9 @@ test('signed-out visitors get the landing page at the root, with its live demos'
   await page.getByRole('button', { name: 'Tout arrêter' }).click()
   await expect(page.getByText('Silence.')).toBeVisible()
   // English, then back
-  await page.getByRole('button', { name: 'English' }).click()
+  await page.getByRole('link', { name: 'English' }).click()
   await expect(page.getByRole('link', { name: 'Create an account' }).first()).toBeVisible()
-  await page.getByRole('button', { name: 'Français' }).click()
+  await page.getByRole('link', { name: 'Français' }).click()
   await page.getByRole('banner').getByRole('link', { name: 'Se connecter' }).click()
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.getByRole('tab', { name: 'Se connecter' })).toHaveAttribute('aria-selected', 'true')

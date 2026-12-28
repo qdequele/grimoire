@@ -6,7 +6,8 @@ import { LegalLinks } from '@/legal/LegalPage'
 import { cn } from '@/lib/utils'
 import { LANG_LABEL, type Lang } from '@/settings/lang'
 import { SkinToggle } from '@/theme/Masthead'
-import { publicPage, TOOL_PATHS, type ToolKind } from './pages'
+import { usePublicHead } from './usePublicHead'
+import { HOME, TOOL_PATHS, type ToolKind } from './pages'
 
 // The frame of the free public tools: no account, the language of the address, a header with the
 // other tools, and a footer that sends visitors to Grimoire. Printing keeps only the page's content
@@ -23,33 +24,13 @@ const NAV: [ToolKind, string][] = [
   ['scenarios', 'Scénarios'],
 ]
 
-/** Sets the tab title, the description and <html lang> from the page registry while the page is shown. */
-function useHead(lang: Lang) {
-  const { pathname } = useLocation()
-  useEffect(() => {
-    const page = publicPage(pathname)
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]')
-    const before = { title: document.title, lang: document.documentElement.lang, description: meta?.content }
-    document.documentElement.lang = lang
-    if (page) {
-      document.title = `${page.title} · Grimoire`
-      if (meta) meta.content = page.description
-    }
-    return () => {
-      document.title = before.title
-      document.documentElement.lang = before.lang
-      if (meta && before.description !== undefined) meta.content = before.description
-    }
-  }, [pathname, lang])
-}
-
 function Header({ lang, alternate }: { lang: Lang; alternate?: string }) {
   const t = useT()
   const other: Lang = lang === 'fr' ? 'en' : 'fr'
   return (
     <header className="app-header sticky top-0 z-20 bg-background/90 backdrop-blur print:hidden">
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-10">
-        <Link to="/" className="font-heading text-2xl text-gold">Grimoire</Link>
+        <Link to={HOME[lang]} className="font-heading text-2xl text-gold">Grimoire</Link>
         <NavLink to={TOOL_PATHS.hub[lang]} end className={({ isActive }) => cn('text-xs tracking-[0.14em] uppercase hover:text-gold', isActive ? 'text-gold' : 'text-muted-foreground')}>
           {t('Outils')}
         </NavLink>
@@ -94,7 +75,7 @@ function Pitch() {
       </div>
       <div className="flex flex-wrap gap-3 lg:justify-end">
         <LinkButton size="lg" to={SIGN_UP}>{t('Créer un compte')}</LinkButton>
-        <LinkButton variant="ghost" size="lg" to="/">{t('Découvrir Grimoire')}</LinkButton>
+        <LinkButton variant="ghost" size="lg" to={HOME[t.lang]}>{t('Découvrir Grimoire')}</LinkButton>
       </div>
     </section>
   )
@@ -123,7 +104,7 @@ function Footer({ lang }: { lang: Lang }) {
  * touching the visitor's own language setting. `alternate`: the same page in the other language.
  */
 export function ToolLayout({ lang, alternate, children, pitch = true }: { lang: Lang; alternate?: string; children: ReactNode; pitch?: boolean }) {
-  useHead(lang)
+  usePublicHead()
   const { pathname } = useLocation()
   useEffect(() => {
     // A body, not an expression: scrollTo returns a Promise in recent browsers, not a cleanup.

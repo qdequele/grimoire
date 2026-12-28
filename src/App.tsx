@@ -128,6 +128,7 @@ const router = createBrowserRouter([
     HydrateFallback: PageLoading,
     children: [
       { index: true, element: <HomePage /> },
+      { path: 'en', element: <Moved to="/" /> },
       { path: 'campaigns/:id?', lazy: () => import('@/campaigns/CampaignsPage').then((m) => ({ Component: m.CampaignsPage })) },
       { path: 'write', element: <Moved to="/stories/mine" /> },
       { path: 'write/:id', lazy: () => import('@/writing/EditorPage').then((m) => ({ Component: m.EditorPage })) },

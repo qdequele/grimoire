@@ -1,6 +1,11 @@
-// The free public tools: their addresses (one per language, the page's language comes from it), and
+// The public pages: their addresses (one per language, the page's language comes from it), and
 // what search engines and link previews show for each. Read by the router, by the pages themselves
 // (document title), and at build time by scripts/prerender.mjs (static HTML, sitemap.xml).
+import { LEGAL } from '@/legal/info'
+import { LEGAL_PATHS, type LegalKind } from '@/legal/paths'
+import { HELP } from '@/legal/help'
+import { TERMS } from '@/legal/terms'
+import { PRIVACY } from '@/legal/privacy'
 import type { Lang } from '@/settings/lang'
 import { STORY_METAS, type StoryMeta } from './scenarios/stories'
 
@@ -109,7 +114,40 @@ export interface PublicPage {
   jsonLd?: Record<string, unknown>
 }
 
-export const SITE = 'https://www.legrimoire.quest'
+export const SITE = LEGAL.site
+export const HOME = { fr: '/', en: '/en' }
+const HOME_HEAD: Record<Lang, Head> = {
+  fr: {
+    title: 'Écran du gardien pour les jeux de rôle d’enquête et d’horreur au d100',
+    description: 'Prépare tes scénarios, dessine tes plans et mène tes parties de JDR au d100 avec Grimoire. Les joueurs ouvrent leur fiche sans compte sur téléphone ou ordinateur.',
+  },
+  en: {
+    title: 'Keeper screen for d100 horror and investigation RPGs',
+    description: 'Write mysteries, draw maps and run d100 horror RPG sessions with Grimoire. Players open their investigator sheets on a phone or computer without an account.',
+  },
+}
+
+function homePage(lang: Lang): PublicPage {
+  const other = lang === 'fr' ? 'en' : 'fr'
+  const publisher = { '@id': SITE + '/#organization' }
+  const head = HOME_HEAD[lang]
+  return {
+    path: HOME[lang], lang, ...head, alternate: { lang: other, path: HOME[other] },
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        { ...publisher, '@type': 'Organization', name: 'Grimoire', url: SITE + '/', logo: SITE + '/apple-touch-icon.png' },
+        { '@type': 'WebSite', '@id': SITE + '/#website', name: 'Grimoire', url: SITE + '/', inLanguage: ['fr', 'en'], publisher },
+        {
+          '@type': 'SoftwareApplication', '@id': SITE + '/#app', name: 'Grimoire', url: SITE + HOME[lang],
+          description: head.description, applicationCategory: 'GameApplication', operatingSystem: 'Any',
+          inLanguage: ['fr', 'en'], screenshot: SITE + '/landing/keeper-' + lang + '.webp', publisher,
+          offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+        },
+      ],
+    },
+  }
+}
 
 function toolJsonLd(kind: ToolKind, lang: Lang, head: Head): Record<string, unknown> {
   const url = SITE + TOOL_PATHS[kind][lang]
@@ -166,10 +204,22 @@ export function publicPages(): PublicPage[] {
       },
     }
   })
-  return [...tools, ...stories]
+  const docs = { help: HELP, privacy: PRIVACY, terms: TERMS }
+  const legal = (Object.keys(LEGAL_PATHS) as LegalKind[]).flatMap((kind) =>
+    (['fr', 'en'] as const).map((lang): PublicPage => {
+      const other = lang === 'fr' ? 'en' : 'fr'
+      const doc = docs[kind][lang]
+      return {
+        path: LEGAL_PATHS[kind][lang], lang, title: doc.title,
+        description: String(doc.intro[0]).replaceAll('{publisher}', LEGAL.publisher).replaceAll('{site}', SITE),
+        alternate: { lang: other, path: LEGAL_PATHS[kind][other] },
+      }
+    }),
+  )
+  return [homePage('fr'), homePage('en'), ...tools, ...stories, ...legal]
 }
 
-/** The page at this address, if it is one of the public tools. */
+/** The page at this address, if it is public. */
 export function publicPage(path: string): PublicPage | undefined {
   const clean = path.replace(/\/+$/, '') || '/'
   return publicPages().find((p) => p.path === clean)
