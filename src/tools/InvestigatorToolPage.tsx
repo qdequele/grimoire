@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { Dices, Pencil, Printer, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -81,6 +82,7 @@ export function InvestigatorToolPage({ lang }: { lang: Lang }) {
   function showSheet(d: CreationDraft) {
     setDraft(d)
     saveLocalDraft(DRAFT_KEY, d)
+    publicAction('generate')
     setView('sheet')
     window.scrollTo(0, 0)
   }
@@ -132,7 +134,7 @@ export function InvestigatorToolPage({ lang }: { lang: Lang }) {
             <OtherSkills draft={draft} />
           </div>
           <div className="flex flex-wrap gap-3 print:hidden">
-            <Button size="lg" onClick={() => window.print()}>
+            <Button size="lg" onClick={() => { publicAction('print'); window.print() }}>
               <Printer data-icon="inline-start" />
               {t('Imprimer la fiche')}
             </Button>

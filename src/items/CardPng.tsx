@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 // A card saved as a PNG picture (the public card catalogue's "Télécharger en PNG"). A copy of the card
 // is drawn off screen at a fixed size, untilted, then photographed by html-to-image (loaded only on
 // click: it is not needed to show the page). 750 px wide, at twice the pixel density: 1500 × 2095 px,
@@ -41,6 +42,7 @@ export function DownloadPng({ card, source }: { card: Card; source?: ItemSource 
       a.href = url
       a.download = pngName(name)
       a.click()
+      publicAction('download')
     } catch (e) {
       console.error('PNG export failed', e)
       toast.error(t('Impossible de créer l’image. Réessaie.'))

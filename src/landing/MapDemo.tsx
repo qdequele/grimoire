@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { useMemo, useState } from 'react'
 import { useT } from '@/i18n/t'
 import { randomMap } from '@/maps/kit/random'
@@ -17,7 +18,7 @@ export default function MapDemo() {
     <figure className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
         <Chip on={audience === 'keeper'} onClick={() => setAudience('keeper')}>{t('Vue du gardien')}</Chip>
-        <Chip on={audience === 'players'} onClick={() => setAudience('players')}>{t('Vue des joueurs')}</Chip>
+        <Chip on={audience === 'players'} onClick={() => { publicAction('map_preview'); setAudience('players') }}>{t('Vue des joueurs')}</Chip>
       </div>
       <img className="w-full" src={src} alt={t('Plan de la crypte')} />
       <figcaption className="text-sm text-muted-foreground" aria-live="polite">

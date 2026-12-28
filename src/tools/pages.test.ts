@@ -1,3 +1,4 @@
+import { LEGAL_PATHS } from '@/legal/paths'
 import { describe, expect, it } from 'vitest'
 import { publicPages, TOOL_PATHS } from './pages'
 import { render } from './prerender'
@@ -5,11 +6,11 @@ import { STORY_METAS } from './scenarios/stories'
 
 // What search engines get from the free tool pages (scripts/prerender.mjs writes them at build time).
 
-describe('free tool pages', () => {
+describe('public pages', () => {
   const pages = publicPages()
 
-  it('lists every tool in both languages and every story, each at its own address', () => {
-    expect(pages.length).toBe(Object.keys(TOOL_PATHS).length * 2 + STORY_METAS.length)
+  it('lists each homepage, tool, legal document and story, each at its own address', () => {
+    expect(pages.length).toBe(Object.keys(TOOL_PATHS).length * 2 + STORY_METAS.length + 2 + Object.keys(LEGAL_PATHS).length * 2)
     expect(new Set(pages.map((p) => p.path)).size).toBe(pages.length)
   })
 
@@ -36,4 +37,14 @@ describe('free tool pages', () => {
       expect(html, p.path).toContain(`lang="${p.lang}"`)
     }
   })
+})
+
+it('serves localized dashboard text and navigable language links without JavaScript', async () => {
+  for (const [path, alternate, copy, asset] of [['/', '/en', 'Créer un compte', 'keeper-fr.webp'], ['/en', '/', 'Create an account', 'keeper-en.webp']]) {
+    const html = await render(path)
+    expect(html).toContain(copy)
+    expect(html).toContain(asset)
+    expect(html).toContain('href="' + alternate + '"')
+    expect(html).not.toContain('Switch to client rendering')
+  }
 })

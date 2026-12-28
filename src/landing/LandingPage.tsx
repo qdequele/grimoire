@@ -1,9 +1,9 @@
 import { BookOpen, Dices, FolderOpen, Users } from 'lucide-react'
 import { lazy, Suspense, useEffect } from 'react'
 import { Link } from 'react-router'
-import { useT } from '@/i18n/t'
+import { PageLang, useT } from '@/i18n/t'
 import { LegalLinks } from '@/legal/LegalPage'
-import { LANG_LABEL, useLang } from '@/settings/lang'
+import { LANG_LABEL, useLang, type Lang } from '@/settings/lang'
 import { Epigraph, Masthead, SkinToggle } from '@/theme/Masthead'
 import { AmbianceDemo } from './AmbianceDemo'
 import { CombatDemo } from './CombatDemo'
@@ -13,27 +13,28 @@ import { DiceDemo } from './DiceDemo'
 import { Feature, LinkButton, SectionTitle, Showcase } from './parts'
 import { ProgressDemo } from './ProgressDemo'
 import { SoundDemo } from './SoundDemo'
-import { TOOL_PATHS, type ToolKind } from '@/tools/pages'
+import { usePublicHead } from '@/tools/usePublicHead'
+import { HOME, TOOL_PATHS, type ToolKind } from '@/tools/pages'
 
 const MapDemo = lazy(() => import('./MapDemo'))
 
 const SIGN_UP = '/login?mode=signup'
 
 function LangSwitch() {
-  const { lang, setLang } = useLang()
+  const { lang } = useT()
   const other = lang === 'fr' ? 'en' : 'fr'
   return (
-    <button
-      type="button"
+    <Link
+      to={HOME[other]}
+      hrefLang={other}
       lang={other}
       aria-label={LANG_LABEL[other]}
-      onClick={() => setLang(other)}
       className="text-xs tracking-[0.14em] text-muted-foreground uppercase hover:text-gold"
     >
       {/* "EN" on phones: the header has no room for "English" next to the sign-in button. */}
       <span className="sm:hidden">{other}</span>
       <span className="hidden sm:inline">{LANG_LABEL[other]}</span>
-    </button>
+    </Link>
   )
 }
 
@@ -58,16 +59,16 @@ function StoryPath({ title, text, steps }: { title: string; text: string; steps:
   )
 }
 
-export function LandingPage() {
-  const t = useT()
+export function LandingPage({ lang }: { lang: Lang }) {
+  usePublicHead()
+  // Keep the sign-in flow in the same language when arriving from a search result.
+  const setLang = useLang((s) => s.setLang)
+  useEffect(() => setLang(lang), [lang, setLang])
+  return <PageLang value={lang}><LandingContent /></PageLang>
+}
 
-  useEffect(() => {
-    const before = document.title
-    document.title = t('Grimoire · Le compagnon du gardien')
-    return () => {
-      document.title = before
-    }
-  }, [t])
+function LandingContent() {
+  const t = useT()
 
   const sections = [
     { id: 'deroulement', icon: Dices, label: t('Parties') },
@@ -93,10 +94,10 @@ export function LandingPage() {
   ]
 
   return (
-    <div className="flex min-h-svh flex-col">
+    <div lang={t.lang} className="flex min-h-svh flex-col">
       <header className="app-header sticky top-0 z-20 bg-background/90 backdrop-blur">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 py-3 sm:gap-4 sm:px-10">
-          <Link to="/" className="font-heading text-2xl text-gold">Grimoire</Link>
+          <Link to={HOME[t.lang]} className="font-heading text-2xl text-gold">Grimoire</Link>
           <nav aria-label={t('Navigation principale')} className="order-last flex w-full justify-between lg:order-none lg:ml-8 lg:w-auto lg:gap-6">
             {sections.map(({ id, icon: Icon, label }) => (
               <a key={id} href={`#${id}`} className="flex flex-col items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-gold sm:flex-row sm:gap-2 sm:text-sm">
@@ -200,7 +201,7 @@ export function LandingPage() {
             <LinkButton variant="outline" to={TOOL_PATHS.map[t.lang]}>{t('Dessiner un plan')}</LinkButton>
           </div>
           <Suspense fallback={<div className="aspect-square bg-card" />}>
-            <MapDemo />
+            {!import.meta.env.SSR && <MapDemo />}
           </Suspense>
         </section>
 

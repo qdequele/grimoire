@@ -1,3 +1,5 @@
+import { LEGAL } from '@/legal/info'
+
 /**
  * The MCP connector's address (supabase/functions/mcp): www.legrimoire.quest/mcp in production and
  * previews (vercel.json rewrites it to the function), the function itself when running locally.
@@ -5,6 +7,7 @@
 export function connectorUrl(): string {
   const configured = import.meta.env.VITE_MCP_URL as string | undefined
   if (configured) return configured
+  if (typeof window === 'undefined') return `${LEGAL.site}/mcp`
   const { hostname, origin } = window.location
   return hostname === 'localhost' || hostname === '127.0.0.1' ? `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/mcp` : `${origin}/mcp`
 }

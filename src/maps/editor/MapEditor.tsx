@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 import { Download, Eye, EyeOff, FileJson, Image as ImageIcon, MousePointer2, Printer, Redo2, RotateCw, Shuffle, Square, Trash2, Type, Undo2, Upload, Eraser, Lock, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -434,15 +435,19 @@ export function MapEditor({ lang, storageKey, legacyStorageKey, header }: MapEdi
   // ---------------------------------------------------------------- export
   const name = fileSlug(doc.title, t('plan'))
   const suffix = view === 'players' ? `-${t('joueurs')}` : ''
-  const exportSvg = () => downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${name}${suffix}.svg`)
+  function download(blob: Blob, file: string) {
+    downloadBlob(blob, file)
+    publicAction('download')
+  }
+  const exportSvg = () => download(new Blob([svg], { type: 'image/svg+xml' }), `${name}${suffix}.svg`)
   const exportPng = async () => {
     try {
-      downloadBlob(await svgToPng(svg, 2), `${name}${suffix}.png`)
+      download(await svgToPng(svg, 2), `${name}${suffix}.png`)
     } catch {
       toast.error(t('L’image n’a pas pu être créée dans ce navigateur. Télécharge le SVG.'))
     }
   }
-  const exportJson = () => downloadBlob(new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' }), `${name}.grimoire-map.json`)
+  const exportJson = () => download(new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' }), `${name}.grimoire-map.json`)
   const importJson = async (file: File) => {
     try {
       const { doc: next, problems } = parseMapDoc(JSON.parse(await file.text()))
@@ -696,7 +701,7 @@ export function MapEditor({ lang, storageKey, legacyStorageKey, header }: MapEdi
           <div className="flex flex-wrap gap-2 print:hidden">
             <Button size="sm" onClick={exportPng}><ImageIcon /> {t('Image (PNG)')}</Button>
             <Button variant="outline" size="sm" onClick={exportSvg}><Download /> {t('Dessin (SVG)')}</Button>
-            <Button variant="outline" size="sm" onClick={() => window.print()}><Printer /> {t('Imprimer')}</Button>
+            <Button variant="outline" size="sm" onClick={() => { publicAction('print'); window.print() }}><Printer /> {t('Imprimer')}</Button>
             <span className="flex-1" />
             <Button variant="ghost" size="sm" onClick={exportJson}><FileJson /> {t('Enregistrer le plan')}</Button>
             <Button variant="ghost" size="sm" onClick={() => fileInput.current?.click()}><Upload /> {t('Ouvrir un plan')}</Button>

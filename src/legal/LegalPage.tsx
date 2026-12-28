@@ -3,6 +3,8 @@ import { Link } from 'react-router'
 import { makeT, type T } from '@/i18n/t'
 import { claudeAddLink, connectorUrl } from '@/settings/connectorUrl'
 import type { Lang } from '@/settings/lang'
+import { usePublicHead } from '@/tools/usePublicHead'
+import { HOME } from '@/tools/pages'
 import { LEGAL_PATHS, type LegalKind } from './paths'
 import type { Bilingual, Block } from './doc'
 import { HELP } from './help'
@@ -67,23 +69,17 @@ export function LegalLinks({ t, className }: { t: T; className?: string }) {
 export function LegalPage({ kind, lang }: { kind: LegalKind; lang: Lang }) {
   const t = makeT(lang)
   const doc = DOCS[kind][lang]
+  usePublicHead()
   const other: Lang = lang === 'fr' ? 'en' : 'fr'
 
   useEffect(() => {
-    const before = { lang: document.documentElement.lang, title: document.title }
-    document.documentElement.lang = lang
-    document.title = `${doc.title} · Grimoire`
     window.scrollTo(0, 0)
-    return () => {
-      document.documentElement.lang = before.lang
-      document.title = before.title
-    }
   }, [lang, doc.title])
 
   return (
-    <div className="mx-auto flex min-h-svh w-full max-w-3xl flex-col gap-10 px-4 py-10 sm:px-10">
+    <div lang={lang} className="mx-auto flex min-h-svh w-full max-w-3xl flex-col gap-10 px-4 py-10 sm:px-10">
       <header className="flex items-center justify-between gap-4">
-        <Link to="/" className="font-heading text-2xl text-gold">Grimoire</Link>
+        <Link to={HOME[lang]} className="font-heading text-2xl text-gold">Grimoire</Link>
         <Link to={LEGAL_PATHS[kind][other]} lang={other} className="text-xs tracking-[0.14em] text-muted-foreground uppercase hover:text-gold">
           {other === 'en' ? 'English' : 'Français'}
         </Link>

@@ -1,3 +1,4 @@
+import { publicAction } from '@/lib/analytics'
 // /outils/cartes-objets, /tools/item-cards: the item card catalogue, free. Search and filter it, open a
 // card to see it up close and save it as a PNG, or print the cards shown (nine per A4 page at playing-
 // card size, with their backs if wanted). Public and prerendered: no account, no Supabase.
@@ -36,7 +37,10 @@ export function ItemCardsPage({ lang }: { lang: Lang }) {
     const done = () => setPrinting(null)
     window.addEventListener('afterprint', done, { once: true })
     void picturesReady(document.querySelector('.isheet') ?? document).then(() => {
-      if (!cancelled) window.print()
+      if (!cancelled) {
+        publicAction('print')
+        window.print()
+      }
     })
     return () => {
       cancelled = true

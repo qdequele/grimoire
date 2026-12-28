@@ -1308,7 +1308,6 @@ export const EN: Record<string, string> = {
   'Plan de la crypte': 'Map of the crypt',
   'En haut à droite, le sanctuaire et son passage secret.': 'Look for the hidden shrine and its secret passage in the upper right.',
   'Le sanctuaire et son accès disparaissent du plan des joueurs.': 'The shrine and its entrance disappear from the players’ map.',
-  'Grimoire · Le compagnon du gardien': 'Grimoire · The keeper’s companion',
   'Comment ça marche': 'How it works',
   'Dans le navigateur : ordinateur, tablette ou téléphone. Rien à installer.': 'In the browser: computer, tablet or phone. Nothing to install.',
   "L'écran d'ambiance, en direct": 'The ambiance screen, live',

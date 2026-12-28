@@ -18,6 +18,8 @@ if (posthogToken && !isPrivatePage(window.location.pathname)) {
 const scenario = /^\/scenarios\/([\w-]+)\/?$/.exec(window.location.pathname)
 if (scenario) await preloadStory(scenario[1]).catch(() => undefined)
 
+// The router takes over the static page's metadata along with its body.
+document.head.querySelectorAll('[data-public-head]').forEach((node) => node.remove())
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
