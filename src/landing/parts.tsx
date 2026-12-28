@@ -16,7 +16,7 @@ export function SectionTitle({ eyebrow, title, id }: { eyebrow: string; title: s
   return (
     <div className="flex flex-col gap-3">
       <p className="eyebrow">{eyebrow}</p>
-      <h2 id={id} className="scroll-mt-28 font-heading text-4xl leading-tight text-balance sm:text-5xl">{title}</h2>
+      <h2 id={id} className="scroll-mt-40 lg:scroll-mt-28 font-heading text-4xl leading-tight text-balance sm:text-5xl">{title}</h2>
       <span className="deco-rule" aria-hidden="true" />
     </div>
   )
